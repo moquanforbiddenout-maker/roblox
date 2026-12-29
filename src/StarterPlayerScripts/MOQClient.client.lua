@@ -16,6 +16,7 @@ local HttpService = game:GetService("HttpService")
 local plr = Players.LocalPlayer
 local pg = plr:WaitForChild("PlayerGui")
 
+-- Supabase 配置
 local SUPA_URL = "https://pzaztfmnmxyjaofjixnf.supabase.co"
 local SUPA_KEY = "sb_publishable_XfmWX_bdRp7UDjhmO9ZTbA_psOChCcQ"
 local SUPA_TABLES = { "users", "moq", "whitelist", "profiles" }
@@ -1026,7 +1027,6 @@ local function updateBlackHole(dt, now)
         local myChar = getChar()
         local myPart = getRoot()
 
-        -- 1) 吸取所有未锚定部件 / 载具 / 道具
         local op = OverlapParams.new()
         op.FilterType = Enum.RaycastFilterType.Exclude
         op.FilterDescendantsInstances = { myChar, S.bhFolder }
@@ -1074,7 +1074,6 @@ local function updateBlackHole(dt, now)
             end
         end
 
-        -- 2) 吸取所有玩家（本地高力吸引 + 尝试抢所有权 + 物理碰撞复制）
         for _, other in ipairs(Players:GetPlayers()) do
             if other ~= plr and other.Character then
                 local tr = other.Character:FindFirstChild("HumanoidRootPart")
@@ -1110,7 +1109,6 @@ local function updateBlackHole(dt, now)
                             tr:ApplyImpulse(finalDir * tr.AssemblyMass * S.bhPullForce * 0.45)
                         end)
 
-                        -- 把本地复制的黑洞核心逐步移向玩家附近，使碰撞物理也吸/推
                         if S.bhSavedHRP and S.bhSavedHRP.part == rt then
                             local targetPos = tr.Position - dir * math.max(2, S.bhSize)
                             if (rt.Position - targetPos).Magnitude < radius then
@@ -1819,13 +1817,56 @@ local mainUiOk, mainUiErr = pcall(function()
         local bi=inp(p,S.boostAmount,310)
         local bdi=inp(p,S.boostDuration,336)
 
-        si.FocusLost:Connect(function() local n=tonumber(si.Text); if n and n>0 then S.driveSpeed=math.clamp(n,5,300); S.currentSpeed=S.driveSpeed; si.Text=tostring(S.driveSpeed) end end)
-        tii.FocusLost:Connect(function() local n=tonumber(tii.Text); if n and n>0 then S.turnIntervalSec=math.clamp(n,0.1,120); tii.Text=tostring(S.turnIntervalSec) end end)
-        tai.FocusLost:Connect(function() local n=tonumber(tai.Text); if n then S.turnAngleDeg=math.clamp(math.floor(n),0,50); tai.Text=tostring(S.turnAngleDeg) end end)
-        tdi.FocusLost:Connect(function() local n=tonumber(tdi.Text); if n and n>0 then S.turnDurationSec=math.clamp(n,0.05,30); tdi.Text=tostring(S.turnDurationSec) end end)
-        pi.FocusLost:Connect(function() local n=tonumber(pi.Text); if n then S.turnPulseMs=math.clamp(math.floor(n),10,50); pi.Text=tostring(S.turnPulseMs) end end)
-        bi.FocusLost:Connect(function() local n=tonumber(bi.Text); if n then S.boostAmount=math.clamp(math.floor(n),1,100); bi.Text=tostring(S.boostAmount) end end)
-        bdi.FocusLost:Connect(function() local n=tonumber(bdi.Text); if n and n>0 then S.boostDuration=math.clamp(n,0.2,30); bdi.Text=tostring(S.boostDuration) end end)
+        si.FocusLost:Connect(function()
+            local n=tonumber(si.Text)
+            if n and n>0 then
+                S.driveSpeed=math.clamp(n,5,300)
+                S.currentSpeed=S.driveSpeed
+                si.Text=tostring(S.driveSpeed)
+            end
+        end)
+        tii.FocusLost:Connect(function()
+            local n=tonumber(tii.Text)
+            if n and n>0 then
+                S.turnIntervalSec=math.clamp(n,0.1,120)
+                tii.Text=tostring(S.turnIntervalSec)
+            end
+        end)
+        tai.FocusLost:Connect(function()
+            local n=tonumber(tai.Text)
+            if n then
+                S.turnAngleDeg=math.clamp(math.floor(n),0,50)
+                tai.Text=tostring(S.turnAngleDeg)
+            end
+        end)
+        tdi.FocusLost:Connect(function()
+            local n=tonumber(tdi.Text)
+            if n and n>0 then
+                S.turnDurationSec=math.clamp(n,0.05,30)
+                tdi.Text=tostring(S.turnDurationSec)
+            end
+        end)
+        pi.FocusLost:Connect(function()
+            local n=tonumber(pi.Text)
+            if n then
+                S.turnPulseMs=math.clamp(math.floor(n),10,50)
+                pi.Text=tostring(S.turnPulseMs)
+            end
+        end)
+        bi.FocusLost:Connect(function()
+            local n=tonumber(bi.Text)
+            if n then
+                S.boostAmount=math.clamp(math.floor(n),1,100)
+                bi.Text=tostring(S.boostAmount)
+            end
+        end)
+        bdi.FocusLost:Connect(function()
+            local n=tonumber(bdi.Text)
+            if n and n>0 then
+                S.boostDuration=math.clamp(n,0.2,30)
+                bdi.Text=tostring(S.boostDuration)
+            end
+        end)
         db.MouseButton1Click:Connect(function() S.forwardDir=not S.forwardDir; db.Text=S.forwardDir and "行驶方向：前进" or "行驶方向：后退" end)
         tdb.MouseButton1Click:Connect(function() S.turnRight=not S.turnRight; tdb.Text=S.turnRight and "转向方向：右转" or "转向方向：左转" end)
         atb.MouseButton1Click:Connect(function() S.autoTurn=not S.autoTurn; atb.Text=S.autoTurn and "自动转向：开" or "自动转向：关"; atb.BackgroundColor3=S.autoTurn and Color3.fromRGB(40,125,80) or Color3.fromRGB(65,65,72) end)
@@ -1884,7 +1925,10 @@ local mainUiOk, mainUiErr = pcall(function()
         local tpab=btn(p,"传送到准星/前方",170,Color3.fromRGB(55,95,150))
         local flb=btn(p,"甩飞附近玩家",196,Color3.fromRGB(140,60,60))
 
-        tsi.FocusLost:Connect(function() local n=tonumber(tsi.Text); if n and n>0 then S.teleSpeed=math.clamp(n,5,2000); tsi.Text=tostring(S.teleSpeed) end end)
+        tsi.FocusLost:Connect(function()
+            local n=tonumber(tsi.Text)
+            if n and n>0 then S.teleSpeed=math.clamp(n,5,2000); tsi.Text=tostring(S.teleSpeed) end
+        end)
         tbt.MouseButton1Click:Connect(function()
             toggleTeleportFly()
             tbt.Text=S.teleActive and "传送飞行：开" or "传送飞行：关"
@@ -1915,7 +1959,7 @@ local mainUiOk, mainUiErr = pcall(function()
         flb.MouseButton1Click:Connect(flingNearbyPlayers)
     end
 
-    -- 7 全服黑洞
+    -- 7 全服黑洞（已修复 szi 缺少 end 的语法错误）
     do
         local p = pages["bh"]
         lab(p,"环绕黑洞半径",4); local ri=inp(p,S.bhRadius,20)
@@ -1926,10 +1970,37 @@ local mainUiOk, mainUiErr = pcall(function()
         local pullBtn=btn(p,"引力吸取：开",204,Color3.fromRGB(40,125,80),24)
         local clrBtn=btn(p,"立即清除黑洞",230,Color3.fromRGB(140,60,60),24)
 
-        ri.FocusLost:Connect(function() local n=tonumber(ri.Text); if n then S.bhRadius=math.clamp(n,3,60); ri.Text=tostring(S.bhRadius) end end)
-        szi.FocusLost:Connect(function() local n=tonumber(szi.Text); if n then S.bhSize=math.clamp(n,1,20); szi.Text=tostring(S.bhSize); if S.bhOn then setupCopiedBlackHoleCore() end end)
-        spi.FocusLost:Connect(function() local n=tonumber(spi.Text); if n then S.bhSpeed=math.clamp(n,0.1,15); spi.Text=tostring(S.bhSpeed) end end)
-        fi.FocusLost:Connect(function() local n=tonumber(fi.Text); if n then S.bhPullForce=math.clamp(n,10,2000); fi.Text=tostring(S.bhPullForce) end end)
+        ri.FocusLost:Connect(function()
+            local n=tonumber(ri.Text)
+            if n then
+                S.bhRadius=math.clamp(n,3,60)
+                ri.Text=tostring(S.bhRadius)
+            end
+        end)
+        szi.FocusLost:Connect(function()
+            local n=tonumber(szi.Text)
+            if n then
+                S.bhSize=math.clamp(n,1,20)
+                szi.Text=tostring(S.bhSize)
+                if S.bhOn then
+                    setupCopiedBlackHoleCore()
+                end
+            end
+        end)
+        spi.FocusLost:Connect(function()
+            local n=tonumber(spi.Text)
+            if n then
+                S.bhSpeed=math.clamp(n,0.1,15)
+                spi.Text=tostring(S.bhSpeed)
+            end
+        end)
+        fi.FocusLost:Connect(function()
+            local n=tonumber(fi.Text)
+            if n then
+                S.bhPullForce=math.clamp(n,10,2000)
+                fi.Text=tostring(S.bhPullForce)
+            end
+        end)
         bhBtn.MouseButton1Click:Connect(function()
             toggleBlackHole()
             bhBtn.Text=S.bhOn and "全服黑洞：开" or "全服黑洞：关"
