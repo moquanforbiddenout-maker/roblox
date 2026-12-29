@@ -16,7 +16,7 @@ local HttpService = game:GetService("HttpService")
 local plr = Players.LocalPlayer
 local pg = plr:WaitForChild("PlayerGui")
 
--- Supabase
+-- Supabase 配置
 local SUPA_URL = "https://pzaztfmnmxyjaofjixnf.supabase.co"
 local SUPA_KEY = "sb_publishable_XfmWX_bdRp7UDjhmO9ZTbA_psOChCcQ"
 local SUPA_TABLES = { "users", "moq", "whitelist", "profiles" }
@@ -26,135 +26,188 @@ for _, n in ipairs({"MOQDock","MOQ_NDS_Dock","MOQCloseConfirm","MOQ_GlassError",
     local o = pg:FindFirstChild(n)
     if o then o:Destroy() end
 end
-local ob = Lighting:FindFirstChild("MOQ_Blur")
-if ob then ob:Destroy() end
+local oldBlur = Lighting:FindFirstChild("MOQ_Blur")
+if oldBlur then oldBlur:Destroy() end
 
-local function notify(t)
+local function notify(text)
     pcall(function()
-        StarterGui:SetCore("SendNotification", {Title="MOQ", Text=tostring(t), Duration=1.6})
+        StarterGui:SetCore("SendNotification", { Title = "MOQ", Text = tostring(text), Duration = 1.6 })
     end)
 end
 
 local function showGlassError(title, sub, detail)
-    local o = pg:FindFirstChild("MOQ_GlassError")
-    if o then o:Destroy() end
-    local b0 = Lighting:FindFirstChild("MOQ_Blur")
-    if b0 then b0:Destroy() end
+    local old = pg:FindFirstChild("MOQ_GlassError")
+    if old then old:Destroy() end
+    local ob = Lighting:FindFirstChild("MOQ_Blur")
+    if ob then ob:Destroy() end
 
     local blur = Instance.new("BlurEffect")
-    blur.Name = "MOQ_Blur"; blur.Size = 16; blur.Parent = Lighting
+    blur.Name = "MOQ_Blur"
+    blur.Size = 16
+    blur.Parent = Lighting
 
-    local g = Instance.new("ScreenGui")
-    g.Name = "MOQ_GlassError"; g.ResetOnSpawn = false
-    g.IgnoreGuiInset = true; g.DisplayOrder = 999998; g.Parent = pg
+    local gui = Instance.new("ScreenGui")
+    gui.Name = "MOQ_GlassError"
+    gui.ResetOnSpawn = false
+    gui.IgnoreGuiInset = true
+    gui.DisplayOrder = 999998
+    gui.Parent = pg
 
     local bg = Instance.new("Frame")
-    bg.Size = UDim2.fromScale(1,1); bg.BackgroundColor3 = Color3.new(0,0,0)
-    bg.BackgroundTransparency = 0.42; bg.BorderSizePixel = 0; bg.Active = true; bg.Parent = g
+    bg.Size = UDim2.fromScale(1,1)
+    bg.BackgroundColor3 = Color3.new(0,0,0)
+    bg.BackgroundTransparency = 0.42
+    bg.BorderSizePixel = 0
+    bg.Active = true
+    bg.Parent = gui
 
     local card = Instance.new("Frame")
-    card.AnchorPoint = Vector2.new(0.5,0.5); card.Position = UDim2.fromScale(0.5,0.5)
-    card.Size = UDim2.fromOffset(350,236); card.BackgroundColor3 = Color3.fromRGB(22,26,36)
-    card.BackgroundTransparency = 0.12; card.BorderSizePixel = 0; card.ClipsDescendants = true; card.Parent = bg
-    local cc = Instance.new("UICorner"); cc.CornerRadius = UDim.new(0,26); cc.Parent = card
-    local cs = Instance.new("UIStroke"); cs.Color = Color3.new(1,1,1)
-    cs.Transparency = 0.65; cs.Thickness = 1.5; cs.Parent = card
+    card.AnchorPoint = Vector2.new(0.5,0.5)
+    card.Position = UDim2.fromScale(0.5,0.5)
+    card.Size = UDim2.fromOffset(350, 236)
+    card.BackgroundColor3 = Color3.fromRGB(22,26,36)
+    card.BackgroundTransparency = 0.12
+    card.BorderSizePixel = 0
+    card.ClipsDescendants = true
+    card.Parent = bg
 
-    local sh = Instance.new("Frame"); sh.Size = UDim2.new(1,0,0,70)
-    sh.BackgroundColor3 = Color3.new(1,1,1); sh.BorderSizePixel = 0; sh.Parent = card
-    local gr = Instance.new("UIGradient"); gr.Rotation = 90
+    local cc = Instance.new("UICorner")
+    cc.CornerRadius = UDim.new(0,26)
+    cc.Parent = card
+    local cs = Instance.new("UIStroke")
+    cs.Color = Color3.new(1,1,1)
+    cs.Transparency = 0.65
+    cs.Thickness = 1.5
+    cs.Parent = card
+
+    local shine = Instance.new("Frame")
+    shine.Size = UDim2.new(1,0,0,70)
+    shine.BackgroundColor3 = Color3.new(1,1,1)
+    shine.BorderSizePixel = 0
+    shine.Parent = card
+    local gr = Instance.new("UIGradient")
+    gr.Rotation = 90
     gr.Transparency = NumberSequence.new({
         NumberSequenceKeypoint.new(0,0.8),
         NumberSequenceKeypoint.new(0.6,0.95),
         NumberSequenceKeypoint.new(1,1)
-    }); gr.Parent = sh
+    })
+    gr.Parent = shine
 
-    local tl = Instance.new("TextLabel"); tl.BackgroundTransparency = 1
-    tl.Position = UDim2.fromOffset(20,16); tl.Size = UDim2.new(1,-40,0,26)
-    tl.Text = title or "MOQ 运行异常"; tl.TextColor3 = Color3.new(1,1,1)
-    tl.TextSize = 18; tl.Font = Enum.Font.GothamBold
-    tl.TextXAlignment = Enum.TextXAlignment.Left; tl.Parent = card
+    local tl = Instance.new("TextLabel")
+    tl.BackgroundTransparency = 1
+    tl.Position = UDim2.fromOffset(20,16)
+    tl.Size = UDim2.new(1,-40,0,26)
+    tl.Text = title or "MOQ 运行异常"
+    tl.TextColor3 = Color3.new(1,1,1)
+    tl.TextSize = 18
+    tl.Font = Enum.Font.GothamBold
+    tl.TextXAlignment = Enum.TextXAlignment.Left
+    tl.Parent = card
 
-    local sl = Instance.new("TextLabel"); sl.BackgroundTransparency = 1
-    sl.Position = UDim2.fromOffset(20,44); sl.Size = UDim2.new(1,-40,0,20)
-    sl.Text = sub or "脚本遇到错误"; sl.TextColor3 = Color3.fromRGB(190,198,212)
-    sl.TextSize = 12; sl.Font = Enum.Font.Gotham
-    sl.TextXAlignment = Enum.TextXAlignment.Left; sl.Parent = card
+    local sl = Instance.new("TextLabel")
+    sl.BackgroundTransparency = 1
+    sl.Position = UDim2.fromOffset(20,44)
+    sl.Size = UDim2.new(1,-40,0,20)
+    sl.Text = sub or "脚本遇到错误"
+    sl.TextColor3 = Color3.fromRGB(190,198,212)
+    sl.TextSize = 12
+    sl.Font = Enum.Font.Gotham
+    sl.TextXAlignment = Enum.TextXAlignment.Left
+    sl.Parent = card
 
-    local bx = Instance.new("Frame"); bx.Position = UDim2.fromOffset(20,74)
-    bx.Size = UDim2.new(1,-40,0,100); bx.BackgroundColor3 = Color3.fromRGB(10,13,20)
-    bx.BackgroundTransparency = 0.25; bx.BorderSizePixel = 0; bx.Parent = card
-    local bc = Instance.new("UICorner"); bc.CornerRadius = UDim.new(0,12); bc.Parent = bx
+    local box = Instance.new("Frame")
+    box.Position = UDim2.fromOffset(20,74)
+    box.Size = UDim2.new(1,-40,0,100)
+    box.BackgroundColor3 = Color3.fromRGB(10,13,20)
+    box.BackgroundTransparency = 0.25
+    box.BorderSizePixel = 0
+    box.Parent = card
+    local bc = Instance.new("UICorner")
+    bc.CornerRadius = UDim.new(0,12)
+    bc.Parent = box
 
-    local dt = Instance.new("TextLabel"); dt.BackgroundTransparency = 1
-    dt.Position = UDim2.fromOffset(8,6); dt.Size = UDim2.new(1,-16,1,-12)
+    local dt = Instance.new("TextLabel")
+    dt.BackgroundTransparency = 1
+    dt.Position = UDim2.fromOffset(8,6)
+    dt.Size = UDim2.new(1,-16,1,-12)
     dt.Text = string.sub(tostring(detail or "未知错误"),1,700)
-    dt.TextColor3 = Color3.fromRGB(255,170,180); dt.TextSize = 11
-    dt.Font = Enum.Font.Code; dt.TextWrapped = true
-    dt.TextXAlignment = Enum.TextXAlignment.Left; dt.TextYAlignment = Enum.TextYAlignment.Top; dt.Parent = bx
+    dt.TextColor3 = Color3.fromRGB(255,170,180)
+    dt.TextSize = 11
+    dt.Font = Enum.Font.Code
+    dt.TextWrapped = true
+    dt.TextXAlignment = Enum.TextXAlignment.Left
+    dt.TextYAlignment = Enum.TextYAlignment.Top
+    dt.Parent = box
 
-    local btn = Instance.new("TextButton"); btn.Position = UDim2.fromOffset(20,190)
-    btn.Size = UDim2.new(1,-40,0,32); btn.BackgroundColor3 = Color3.fromRGB(150,45,45)
-    btn.BorderSizePixel = 0; btn.Text = "关闭"; btn.TextColor3 = Color3.new(1,1,1)
-    btn.TextSize = 13; btn.Font = Enum.Font.GothamBold; btn.AutoButtonColor = false
-    btn.Active = true; btn.Parent = card
-    local btnC = Instance.new("UICorner"); btnC.CornerRadius = UDim.new(0,12); btnC.Parent = btn
+    local btn = Instance.new("TextButton")
+    btn.Position = UDim2.fromOffset(20,190)
+    btn.Size = UDim2.new(1,-40,0,32)
+    btn.BackgroundColor3 = Color3.fromRGB(150,45,45)
+    btn.BorderSizePixel = 0
+    btn.Text = "关闭"
+    btn.TextColor3 = Color3.new(1,1,1)
+    btn.TextSize = 13
+    btn.Font = Enum.Font.GothamBold
+    btn.AutoButtonColor = false
+    btn.Active = true
+    btn.Parent = card
+    local btC = Instance.new("UICorner")
+    btC.CornerRadius = UDim.new(0,12)
+    btC.Parent = btn
 
     btn.MouseButton1Click:Connect(function()
         if blur.Parent then blur:Destroy() end
-        if g.Parent then g:Destroy() end
+        if gui.Parent then gui:Destroy() end
     end)
 end
 
+-- 全局状态
 local S = {
-    moqStarted=false, verified=false, closed=false,
+    moqStarted = false,
+    verified = false,
+    closed = false,
 
-    driveSpeed=30, currentSpeed=30,
-    turnIntervalSec=12, turnAngleDeg=15, turnDurationSec=1, turnPulseMs=20,
-    forwardDir=true, turnRight=true, autoTurn=true, smartSpeed=true,
-    ufoCompat=true, smartAvoid=true, autoSweep=true,
-    boostAmount=20, boostDuration=2, boostTimer=0,
-    cycleTimer=0, isTurning=false, turnPhaseRemaining=0,
-    driving=false, goClicked=false,
+    driveSpeed = 30, currentSpeed = 30,
+    turnIntervalSec = 12, turnAngleDeg = 15,
+    turnDurationSec = 1, turnPulseMs = 20,
+    forwardDir = true, turnRight = true,
+    autoTurn = true, smartSpeed = true,
+    ufoCompat = true, smartAvoid = true, autoSweep = true,
+    boostAmount = 20, boostDuration = 2, boostTimer = 0,
+    cycleTimer = 0, isTurning = false, turnPhaseRemaining = 0,
+    driving = false, goClicked = false,
 
-    lastSweep=0, lastRayCheck=0, rayAvoidSteer=0, rayAvoidThrottleScale=1,
-    cachedRoot=nil, cachedSeat=nil, cachedModel=nil, cachedConstraints=nil,
-    cachedKeys={}, cachedGuiButtons={}, lastGuiScan=0,
+    lastSweep = 0, lastRayCheck = 0,
+    rayAvoidSteer = 0, rayAvoidThrottleScale = 1,
+    cachedRoot = nil, cachedSeat = nil, cachedModel = nil, cachedConstraints = nil,
+    cachedKeys = {}, cachedGuiButtons = {}, lastGuiScan = 0,
 
-    -- 玩家飞行
-    playerFly=false, playerFlySpeed=80,
-    pfPart=nil, pfTarget=Vector3.zero, pfRot=nil, pfBV=nil, pfBG=nil,
-    pfUpHeld=false, pfDownHeld=false,
+    playerFly = false, playerFlySpeed = 80,
+    pfPart = nil, pfTarget = Vector3.zero, pfRot = nil, pfBV = nil, pfBG = nil,
+    pfUpHeld = false, pfDownHeld = false,
 
-    -- 传送飞行
-    teleActive=false, teleSpeed=80, teleTarget=Vector3.zero,
-    telePart=nil, teleRot=nil, teleBV=nil, teleBG=nil,
-    teleUpHeld=false, teleDownHeld=false, lastJumpRequest=0,
+    teleActive = false, teleSpeed = 80,
+    teleTarget = Vector3.zero, telePart = nil, teleRot = nil,
+    teleBV = nil, teleBG = nil,
+    teleUpHeld = false, teleDownHeld = false, lastJumpRequest = 0,
 
-    -- 本地
-    infHealth=false, noclip=false,
+    infHealth = false, noclip = false,
+    autoChat = false, chatText = "MOQ 自动发言", chatInterval = 5, lastChat = 0,
+    timePaused = false, savedClockTime = 14,
+    aimbotEnabled = false, aimRange = 120, aimSpeed = 0.25,
 
-    -- 自动发言
-    autoChat=false, chatText="MOQ 自动发言", chatInterval=5, lastChat=0,
+    esp1 = false, esp2 = false, espFolder = nil, espHl = {}, espBox = {},
 
-    -- 时间 / 自瞄
-    timePaused=false, savedClockTime=14,
-    aimbotEnabled=false, aimRange=120, aimSpeed=0.25,
-
-    -- 两种透视
-    esp1=false, esp2=false, espFolder=nil, espHl={}, espBox={},
-
-    -- 环绕黑洞
-    bhOn=false, bhRadius=14, bhSize=4, bhSpeed=2,
-    bhPull=true, bhPullForce=150, bhAngle=0,
-    bhParts={}, bhFolder=nil, lastBhPull=0,
+    bhOn = false, bhRadius = 14, bhSize = 4, bhSpeed = 2,
+    bhPull = true, bhPullForce = 150, bhAngle = 0,
+    bhParts = {}, bhFolder = nil, lastBhPull = 0,
 }
 
 local CN = {}
 local HB = {}
 local CSRef = nil
-local PF1, PF2
-local TC1, TC2
+local PF1, PF2, TC1, TC2
 
 local playerModule, controls
 pcall(function()
@@ -174,9 +227,6 @@ UserInputService.JumpRequest:Connect(function()
     S.lastJumpRequest = os.clock()
 end)
 
--- ============================================================
--- 角色 / 载具工具
--- ============================================================
 local function getChar() return plr.Character end
 local function getHum()
     local c = getChar()
@@ -197,38 +247,43 @@ end
 local function getVehicle()
     local seat = getSeat()
     if not seat then
-        S.cachedRoot=nil; S.cachedSeat=nil; S.cachedModel=nil; S.cachedConstraints=nil
-        return nil,nil,nil
+        S.cachedRoot = nil; S.cachedSeat = nil; S.cachedModel = nil; S.cachedConstraints = nil
+        return nil, nil, nil
     end
-    if S.cachedSeat==seat and S.cachedRoot and S.cachedRoot.Parent then
+    if S.cachedSeat == seat and S.cachedRoot and S.cachedRoot.Parent then
         return S.cachedRoot, seat, S.cachedModel
     end
+
     local model = seat:FindFirstAncestorOfClass("Model") or seat
     local root = model.PrimaryPart
         or model:FindFirstChild("HumanoidRootPart")
         or model:FindFirstChildWhichIsA("BasePart")
         or seat
-    S.cachedSeat=seat; S.cachedModel=model; S.cachedRoot=root
 
-    local cons = {linear={}, bodyV={}, bodyG={}, alignO={}}
+    S.cachedSeat = seat
+    S.cachedModel = model
+    S.cachedRoot = root
+
+    local cons = { linear = {}, bodyV = {}, bodyG = {}, alignO = {} }
     if model then
         for _, d in ipairs(model:GetDescendants()) do
-            if d:IsA("LinearVelocity") then table.insert(cons.linear,d)
-            elseif d:IsA("BodyVelocity") then table.insert(cons.bodyV,d)
-            elseif d:IsA("BodyGyro") then table.insert(cons.bodyG,d)
-            elseif d:IsA("AlignOrientation") then table.insert(cons.alignO,d) end
+            if d:IsA("LinearVelocity") then table.insert(cons.linear, d)
+            elseif d:IsA("BodyVelocity") then table.insert(cons.bodyV, d)
+            elseif d:IsA("BodyGyro") then table.insert(cons.bodyG, d)
+            elseif d:IsA("AlignOrientation") then table.insert(cons.alignO, d) end
         end
     end
     S.cachedConstraints = cons
+
     pcall(function()
-        if root:CanSetNetworkOwnership() then root:SetNetworkOwner(plr) end
+        if root:CanSetNetworkOwnership() then
+            root:SetNetworkOwner(plr)
+        end
     end)
     return root, seat, model
 end
 
--- ============================================================
 -- Supabase 校验
--- ============================================================
 local function supabaseGet(url)
     local headers = {
         ["apikey"] = SUPA_KEY,
@@ -237,15 +292,15 @@ local function supabaseGet(url)
     }
     local ok, res = pcall(function()
         if type(request) == "function" then
-            return request({Url=url, Method="GET", Headers=headers})
+            return request({ Url = url, Method = "GET", Headers = headers })
         elseif type(http_request) == "function" then
-            return http_request({Url=url, Method="GET", Headers=headers})
+            return http_request({ Url = url, Method = "GET", Headers = headers })
         elseif type(syn) == "table" and type(syn.request) == "function" then
-            return syn.request({Url=url, Method="GET", Headers=headers})
+            return syn.request({ Url = url, Method = "GET", Headers = headers })
         elseif type(http) == "table" and type(http.request) == "function" then
-            return http.request({Url=url, Method="GET", Headers=headers})
+            return http.request({ Url = url, Method = "GET", Headers = headers })
         else
-            error("当前执行器缺少自定义请求函数 request/http_request/syn.request")
+            error("当前执行器缺少自定义请求函数")
         end
     end)
     if not ok or type(res) ~= "table" then
@@ -310,9 +365,7 @@ local function verifySupabase(cb)
     return cb(false, lastErr)
 end
 
--- ============================================================
 -- 原生移动输入
--- ============================================================
 local function getNativeMoveInput()
     local x, z = 0, 0
     local vy = 0
@@ -377,19 +430,17 @@ local function getNativeMoveInput()
     return worldMove, vy
 end
 
--- ============================================================
 -- 玩家飞行
--- ============================================================
 local function stopPlayerFly()
     if not S.playerFly then return end
     S.playerFly = false
     S.pfUpHeld = false
     S.pfDownHeld = false
-    if PF1 then pcall(function() PF1:Disconnect() end); PF1=nil end
-    if PF2 then pcall(function() PF2:Disconnect() end); PF2=nil end
+    if PF1 then pcall(function() PF1:Disconnect() end); PF1 = nil end
+    if PF2 then pcall(function() PF2:Disconnect() end); PF2 = nil end
     if S.pfBV and S.pfBV.Parent then pcall(function() S.pfBV:Destroy() end) end
     if S.pfBG and S.pfBG.Parent then pcall(function() S.pfBG:Destroy() end) end
-    S.pfBV=nil; S.pfBG=nil; S.pfPart=nil; S.pfRot=nil
+    S.pfBV = nil; S.pfBG = nil; S.pfPart = nil; S.pfRot = nil
     local h = getHum()
     if h then
         pcall(function()
@@ -447,8 +498,7 @@ local function startPlayerFly()
             return
         end
         local p = S.pfPart
-        if not p or not p.Parent then stopPlayerFly(); return end
-        if p.Anchored then stopPlayerFly(); return end
+        if not p or not p.Parent or p.Anchored then stopPlayerFly(); return end
 
         local wm, vy = getNativeMoveInput()
         if wm.Magnitude > 0.05 then
@@ -488,9 +538,7 @@ local function togglePlayerFly()
     end
 end
 
--- ============================================================
--- 传送飞行（载具/角色兼容）
--- ============================================================
+-- 传送飞行
 local function getTelePart()
     local vr = getVehicle()
     if vr and S.ufoCompat then return vr end
@@ -501,19 +549,19 @@ local function stopTeleportFly()
     if not S.teleActive then return end
     S.teleActive = false
     S.teleUpHeld = false; S.teleDownHeld = false
-    if TC1 then pcall(function() TC1:Disconnect() end); TC1=nil end
-    if TC2 then pcall(function() TC2:Disconnect() end); TC2=nil end
+    if TC1 then pcall(function() TC1:Disconnect() end); TC1 = nil end
+    if TC2 then pcall(function() TC2:Disconnect() end); TC2 = nil end
     if S.teleBV and S.teleBV.Parent then pcall(function() S.teleBV:Destroy() end) end
     if S.teleBG and S.teleBG.Parent then pcall(function() S.teleBG:Destroy() end) end
-    S.teleBV=nil; S.teleBG=nil; S.telePart=nil; S.teleRot=nil
+    S.teleBV = nil; S.teleBG = nil; S.telePart = nil; S.teleRot = nil
     local h = getHum()
-    if h then pcall(function() h.PlatformStand=false; h.Jump=false end) end
+    if h then pcall(function() h.PlatformStand = false; h.Jump = false end) end
     local rt = getRoot()
     if rt then
         pcall(function()
-            rt.AssemblyLinearVelocity=Vector3.zero
-            rt.Velocity=Vector3.zero
-            rt.AssemblyAngularVelocity=Vector3.zero
+            rt.AssemblyLinearVelocity = Vector3.zero
+            rt.Velocity = Vector3.zero
+            rt.AssemblyAngularVelocity = Vector3.zero
         end)
     end
 end
@@ -541,13 +589,20 @@ local function startTeleportFly()
     end
 
     local bv = Instance.new("BodyVelocity")
-    bv.Name="MOQ_TeleBV"; bv.MaxForce=Vector3.new(1e7,1e7,1e7)
-    bv.Velocity=Vector3.zero; bv.P=12500; bv.Parent=pt
+    bv.Name = "MOQ_TeleBV"
+    bv.MaxForce = Vector3.new(1e7,1e7,1e7)
+    bv.Velocity = Vector3.zero
+    bv.P = 12500
+    bv.Parent = pt
     S.teleBV = bv
 
     local bg = Instance.new("BodyGyro")
-    bg.Name="MOQ_TeleBG"; bg.MaxTorque=Vector3.new(1e7,1e7,1e7)
-    bg.P=10000; bg.D=500; bg.CFrame=pt.CFrame; bg.Parent=pt
+    bg.Name = "MOQ_TeleBG"
+    bg.MaxTorque = Vector3.new(1e7,1e7,1e7)
+    bg.P = 10000
+    bg.D = 500
+    bg.CFrame = pt.CFrame
+    bg.Parent = pt
     S.teleBG = bg
 
     local function lm(dt)
@@ -565,10 +620,10 @@ local function startTeleportFly()
         local rot = S.teleRot or (p.CFrame - p.Position)
         local tcf = CFrame.new(S.teleTarget) * rot
         pcall(function()
-            p.CFrame=tcf
-            p.AssemblyLinearVelocity=Vector3.zero
-            p.Velocity=Vector3.zero
-            p.AssemblyAngularVelocity=Vector3.zero
+            p.CFrame = tcf
+            p.AssemblyLinearVelocity = Vector3.zero
+            p.Velocity = Vector3.zero
+            p.AssemblyAngularVelocity = Vector3.zero
         end)
         if S.teleBV and S.teleBV.Parent then
             pcall(function() S.teleBV.Velocity = (S.teleTarget - p.Position) * 8 end)
@@ -584,25 +639,24 @@ end
 
 local function toggleTeleportFly()
     if S.teleActive then
-        stopTeleportFly(); notify("传送飞行已关闭")
+        stopTeleportFly()
+        notify("传送飞行已关闭")
     else
         startTeleportFly()
         if S.teleActive then notify("传送飞行已开启") end
     end
 end
 
--- ============================================================
--- 本地玩家 / 自动发言 / 甩飞 / 自瞄
--- ============================================================
+-- 本地 / 聊天 / 甩飞 / 自瞄
 local function applyLocalPlayer()
     local h = getHum()
     if h and S.infHealth then
-        pcall(function() h.MaxHealth=9e9; h.Health=9e9 end)
+        pcall(function() h.MaxHealth = 9e9; h.Health = 9e9 end)
     end
     local c = getChar()
     if c and S.noclip then
         for _, d in ipairs(c:GetDescendants()) do
-            if d:IsA("BasePart") then pcall(function() d.CanCollide=false end) end
+            if d:IsA("BasePart") then pcall(function() d.CanCollide = false end) end
         end
     end
 end
@@ -668,9 +722,7 @@ local function getAimTarget()
     return best
 end
 
--- ============================================================
 -- 两种透视
--- ============================================================
 local function updateESP()
     if not S.espFolder or not S.espFolder.Parent then
         local f = Instance.new("Folder")
@@ -764,14 +816,15 @@ local function updateESP()
                     hbf.Size = UDim2.fromScale(1,1)
                     hbf.Parent = hb
 
-                    ent = {gui=bg, stroke=st, dist=ds, hp=hbf, hpBack=hb}
+                    ent = { gui = bg, stroke = st, dist = ds, hp = hbf, hpBack = hb }
                     S.espBox[p] = ent
                 else
                     ent.gui.Adornee = head
                     ent.gui.Enabled = true
                 end
 
-                local dist = root and (root.Position - (workspace.CurrentCamera and workspace.CurrentCamera.CFrame.Position or Vector3.zero)).Magnitude or 0
+                local cam = workspace.CurrentCamera
+                local dist = root and (root.Position - (cam and cam.CFrame.Position or Vector3.zero)).Magnitude or 0
                 ent.dist.Text = string.format("%.0fm", dist)
                 if hum then
                     ent.hp.Size = UDim2.fromScale(math.clamp(hum.Health / math.max(1, hum.MaxHealth), 0, 1), 1)
@@ -785,7 +838,6 @@ local function updateESP()
         end
     end
 
-    -- 清理离开/死亡玩家
     for p, hl in pairs(S.espHl) do
         if not alive[p] or not S.esp1 then
             if hl and hl.Parent then hl:Destroy() end
@@ -804,9 +856,7 @@ local function updateESP()
     end
 end
 
--- ============================================================
 -- 环绕黑洞
--- ============================================================
 local function clearBlackHole()
     for _, p in ipairs(S.bhParts) do
         if p and p.Parent then pcall(function() p:Destroy() end) end
@@ -883,14 +933,12 @@ local function updateBlackHole(dt, now)
         end)
     end
 
-    -- 引力吸取
     if S.bhPull and now - S.lastBhPull >= 0.12 then
         S.lastBhPull = now
         local radius = S.bhRadius * 3
         local op = OverlapParams.new()
         op.FilterType = Enum.RaycastFilterType.Exclude
-        local ex = { getChar(), S.bhFolder }
-        op.FilterDescendantsInstances = ex
+        op.FilterDescendantsInstances = { getChar(), S.bhFolder }
         local parts = {}
         pcall(function()
             parts = workspace:GetPartBoundsInRadius(center, radius, op)
@@ -919,11 +967,9 @@ local function toggleBlackHole()
     end
 end
 
--- ============================================================
--- 飞碟按钮 / 自动清扫 / 驱动
--- ============================================================
+-- 飞碟按钮 / 清扫 / 驱动
 local function btnText(b)
-    local ps = {b.Name or "", b.Text or ""}
+    local ps = { b.Name or "", b.Text or "" }
     for _, d in ipairs(b:GetDescendants()) do
         if d:IsA("TextLabel") or d:IsA("TextButton") then
             table.insert(ps, d.Name or "")
@@ -961,7 +1007,7 @@ local function scanButtons()
 end
 
 local function findBtn(...)
-    local ks = {...}
+    local ks = { ... }
     scanButtons()
     for _, b in ipairs(S.cachedGuiButtons) do
         if b and b.Parent and b.Visible then
@@ -974,20 +1020,20 @@ local function findBtn(...)
     return nil
 end
 
-local function fireBtn(b, dn)
+local function fireBtn(b, down)
     if not b or not b.Parent then return end
-    HB[b] = dn and true or nil
+    HB[b] = down and true or nil
     pcall(function()
         if type(firesignal) == "function" then
-            firesignal(dn and b.MouseButton1Down or b.MouseButton1Up)
-            if dn then firesignal(b.Activated) end
+            firesignal(down and b.MouseButton1Down or b.MouseButton1Up)
+            if down then firesignal(b.Activated) end
         end
     end)
     pcall(function()
-        local V = game:GetService("VirtualInputManager")
-        if V then
+        local VIM = game:GetService("VirtualInputManager")
+        if VIM then
             local p = b.AbsolutePosition + b.AbsoluteSize * 0.5
-            V:SendMouseButtonEvent(p.X, p.Y, 0, dn, game, 0)
+            VIM:SendMouseButtonEvent(p.X, p.Y, 0, down, game, 0)
         end
     end)
 end
@@ -997,21 +1043,21 @@ local function clearHeldBtns()
     table.clear(HB)
 end
 
-local function setKey(kc, dn)
-    if S.cachedKeys[kc] == dn then return end
-    S.cachedKeys[kc] = dn
+local function setKey(kc, down)
+    if S.cachedKeys[kc] == down then return end
+    S.cachedKeys[kc] = down
     pcall(function()
-        local V = game:GetService("VirtualInputManager")
-        if V then V:SendKeyEvent(dn, kc, false, game) end
+        local VIM = game:GetService("VirtualInputManager")
+        if VIM then VIM:SendKeyEvent(down, kc, false, game) end
     end)
 end
 
 local function clearKeys()
-    for kc, dn in pairs(S.cachedKeys) do
-        if dn then
+    for kc, down in pairs(S.cachedKeys) do
+        if down then
             pcall(function()
-                local V = game:GetService("VirtualInputManager")
-                if V then V:SendKeyEvent(false, kc, false, game) end
+                local VIM = game:GetService("VirtualInputManager")
+                if VIM then VIM:SendKeyEvent(false, kc, false, game) end
             end)
         end
         S.cachedKeys[kc] = false
@@ -1023,7 +1069,9 @@ local function getSweepTool()
     if not c then return nil end
     local function match(n)
         local l = n:lower()
-        return n:find("扫") or n:find("刷") or l:find("broom") or l:find("brush") or l:find("sweep") or l:find("vacuum")
+        return n:find("扫") or n:find("刷")
+            or l:find("broom") or l:find("brush")
+            or l:find("sweep") or l:find("vacuum")
     end
     local bp = plr:FindFirstChildOfClass("Backpack")
     if bp then
@@ -1182,9 +1230,7 @@ local function checkAvoid()
     return S.rayAvoidSteer, S.rayAvoidThrottleScale
 end
 
--- ============================================================
 -- 主 UI（MOQ）
--- ============================================================
 local mainUiOk, mainUiErr = pcall(function()
     local sg = Instance.new("ScreenGui")
     sg.Name = "MOQDock"
@@ -1504,7 +1550,7 @@ local mainUiOk, mainUiErr = pcall(function()
 
     -- 1 用户信息
     do
-        local p = pages.userinfo
+        local p = pages["userinfo"]
         local cid = "N/A"
         pcall(function() cid = game:GetService("RbxAnalyticsService"):GetClientId() or "N/A" end)
         local rg = "HK"
@@ -1533,9 +1579,9 @@ local mainUiOk, mainUiErr = pcall(function()
         ai("您当前的服务器位置ID", tostring(game.PlaceId))
     end
 
-    -- 2 本地玩家
+    -- 2 本地玩家（修复 pages["local"]）
     do
-        local p = pages.local
+        local p = pages["local"]
         lab(p,"行走速度",4); local wi=inp(p,20,20); local wb=btn(p,"应用行走速度",46)
         lab(p,"跳跃力",72); local ji=inp(p,60,88); local jb=btn(p,"应用跳跃力",114)
         local ib=btn(p,"无限血量：关",140,Color3.fromRGB(65,65,72))
@@ -1565,7 +1611,7 @@ local mainUiOk, mainUiErr = pcall(function()
 
     -- 3 通用
     do
-        local p = pages.general
+        local p = pages["general"]
         local y = 4
         local function tg(onTxt, offTxt, def, cb)
             local b=btn(p, def and onTxt or offTxt, y, def and Color3.fromRGB(40,125,80) or Color3.fromRGB(65,65,72))
@@ -1587,7 +1633,7 @@ local mainUiOk, mainUiErr = pcall(function()
 
     -- 4 旋转与范围
     do
-        local p = pages.rotate
+        local p = pages["rotate"]
         lab(p,"驾驶速度",4); local si=inp(p,S.driveSpeed,20)
         lab(p,"转向间隔(秒)",46); local tii=inp(p,S.turnIntervalSec,62)
         lab(p,"每次转向角度(0-50°)",88); local tai=inp(p,S.turnAngleDeg,104)
@@ -1615,7 +1661,7 @@ local mainUiOk, mainUiErr = pcall(function()
 
     -- 5 玩家飞行
     do
-        local p = pages.pfly
+        local p = pages["pfly"]
         lab(p,"玩家飞行速度",4)
         local fsi = inp(p,S.playerFlySpeed,20)
         local fb = btn(p,"玩家飞行：关",46,Color3.fromRGB(65,65,72),26)
@@ -1653,7 +1699,7 @@ local mainUiOk, mainUiErr = pcall(function()
 
     -- 6 传送与甩飞
     do
-        local p = pages.tele
+        local p = pages["tele"]
         lab(p,"传送飞行速度",4); local tsi=inp(p,S.teleSpeed,20)
         local tbt=btn(p,"传送飞行：关",46,Color3.fromRGB(65,65,72),24)
         local ub,db=half(p,"▲ 上升(按住)","▼ 下降(按住)",74)
@@ -1698,7 +1744,7 @@ local mainUiOk, mainUiErr = pcall(function()
 
     -- 7 环绕黑洞
     do
-        local p = pages.bh
+        local p = pages["bh"]
         lab(p,"环绕黑洞半径",4); local ri=inp(p,S.bhRadius,20)
         lab(p,"球体大小",46); local szi=inp(p,S.bhSize,62)
         lab(p,"旋转速度",88); local spi=inp(p,S.bhSpeed,104)
@@ -1732,7 +1778,7 @@ local mainUiOk, mainUiErr = pcall(function()
 
     -- 8 自动发言
     do
-        local p = pages.chat
+        local p = pages["chat"]
         lab(p,"自动发言内容",4); local ti=inp(p,S.chatText,20)
         lab(p,"间隔(秒)",46); local ii=inp(p,S.chatInterval,62)
         local cb=btn(p,"自动发言：关",88,Color3.fromRGB(65,65,72),24)
@@ -1754,7 +1800,7 @@ local mainUiOk, mainUiErr = pcall(function()
 
     -- 9 透视
     do
-        local p = pages.esp
+        local p = pages["esp"]
         lab(p,"两种透视可独立开启",4)
         local e1=btn(p,"透视1 Highlight高亮：关",24,Color3.fromRGB(65,65,72),24)
         local e2=btn(p,"透视2 方框+名字+距离+血条：关",50,Color3.fromRGB(65,65,72),24)
@@ -1782,7 +1828,7 @@ local mainUiOk, mainUiErr = pcall(function()
 
     -- 10 时间与自瞄
     do
-        local p = pages.misc
+        local p = pages["misc"]
         lab(p,"时间 (0-24 小时)",4); local ti=inp(p,string.format("%.1f",Lighting.ClockTime),20)
         local sb2=btn(p,"设置时间",46)
         local pb=btn(p,"暂停/恢复时间流动：关",72,Color3.fromRGB(65,65,72))
@@ -1880,22 +1926,22 @@ local mainUiOk, mainUiErr = pcall(function()
         return t==tb or t==mf or t==hd or t==hl
     end
 
-    dcs[#dcs+1]=UserInputService.InputBegan:Connect(function(inp)
+    dcs[#dcs+1]=UserInputService.InputBegan:Connect(function(inp2)
         if S.closed then return end
-        if inp.UserInputType~=Enum.UserInputType.MouseButton1 and inp.UserInputType~=Enum.UserInputType.Touch then return end
-        if not canDrag(inp.Target) then return end
+        if inp2.UserInputType~=Enum.UserInputType.MouseButton1 and inp2.UserInputType~=Enum.UserInputType.Touch then return end
+        if not canDrag(inp2.Target) then return end
         drg=true; mvd=false; sup=false
         local ap=mf.AbsolutePosition
         mf.AnchorPoint=Vector2.new(0,0)
         mf.Position=UDim2.fromOffset(ap.X,ap.Y)
         sp=Vector2.new(ap.X,ap.Y)
-        sm=Vector2.new(inp.Position.X,inp.Position.Y)
+        sm=Vector2.new(inp2.Position.X,inp2.Position.Y)
     end)
 
-    dcs[#dcs+1]=UserInputService.InputChanged:Connect(function(inp)
+    dcs[#dcs+1]=UserInputService.InputChanged:Connect(function(inp2)
         if not drg then return end
-        if inp.UserInputType~=Enum.UserInputType.MouseMovement and inp.UserInputType~=Enum.UserInputType.Touch then return end
-        local cm=Vector2.new(inp.Position.X,inp.Position.Y)
+        if inp2.UserInputType~=Enum.UserInputType.MouseMovement and inp2.UserInputType~=Enum.UserInputType.Touch then return end
+        local cm=Vector2.new(inp2.Position.X,inp2.Position.Y)
         local d=cm-sm
         if d.Magnitude>8 then mvd=true; sup=true end
         local vp=workspace.CurrentCamera.ViewportSize
@@ -1906,9 +1952,9 @@ local mainUiOk, mainUiErr = pcall(function()
         )
     end)
 
-    dcs[#dcs+1]=UserInputService.InputEnded:Connect(function(inp)
+    dcs[#dcs+1]=UserInputService.InputEnded:Connect(function(inp2)
         if not drg then return end
-        if inp.UserInputType~=Enum.UserInputType.MouseButton1 and inp.UserInputType~=Enum.UserInputType.Touch then return end
+        if inp2.UserInputType~=Enum.UserInputType.MouseButton1 and inp2.UserInputType~=Enum.UserInputType.Touch then return end
         drg=false
         if mvd then task.delay(0.15,function() sup=false end) end
     end)
@@ -1990,7 +2036,6 @@ if not mainUiOk then
     return
 end
 
--- 校验失败/强制关闭
 _G.MOQ_KillAll = function(reason)
     S.verified=false
     S.moqStarted=false
@@ -2009,9 +2054,7 @@ _G.MOQ_KillAll = function(reason)
     showGlassError("SU数据库校验失败", "真实UID / MOQ值校验未通过，已强制关闭", reason)
 end
 
--- ============================================================
--- 自然灾害模拟器专属（MOQ自然灾害）
--- ============================================================
+-- 自然灾害模拟器专属
 local isNDS=false
 pcall(function()
     local nm=tostring(game.Name or ""):lower()
@@ -2035,7 +2078,7 @@ local NDS = {
     autoReady=true, antiKB=true, god=true, announce=true,
     hover=false, hoverH=300, hoverTarget=nil,
     lastPos=Vector3.zero, lastCF=nil,
-    lastReady=0, lastScan=0, lastDis=0,
+    lastReady=0, lastScan=0,
     lastAnn=nil, lastChat="", lastChatT=0,
     lobbyCF=nil, conns={}, status=nil, main=nil
 }
@@ -2277,22 +2320,22 @@ local function initNDS()
     local sm2=Vector2.new(0,0); local sp2=Vector2.new(0,0)
     local function cd2(t) return t==tg or t==mn or t==hd or t==hl end
 
-    NDS.conns[#NDS.conns+1]=UserInputService.InputBegan:Connect(function(inp)
+    NDS.conns[#NDS.conns+1]=UserInputService.InputBegan:Connect(function(inp3)
         if S.closed then return end
-        if inp.UserInputType~=Enum.UserInputType.MouseButton1 and inp.UserInputType~=Enum.UserInputType.Touch then return end
-        if not cd2(inp.Target) then return end
+        if inp3.UserInputType~=Enum.UserInputType.MouseButton1 and inp3.UserInputType~=Enum.UserInputType.Touch then return end
+        if not cd2(inp3.Target) then return end
         drg2=true; mvd2=false; sup2=false
         local ap=mn.AbsolutePosition
         mn.AnchorPoint=Vector2.new(0,0)
         mn.Position=UDim2.fromOffset(ap.X,ap.Y)
         sp2=Vector2.new(ap.X,ap.Y)
-        sm2=Vector2.new(inp.Position.X,inp.Position.Y)
+        sm2=Vector2.new(inp3.Position.X,inp3.Position.Y)
     end)
 
-    NDS.conns[#NDS.conns+1]=UserInputService.InputChanged:Connect(function(inp)
+    NDS.conns[#NDS.conns+1]=UserInputService.InputChanged:Connect(function(inp3)
         if not drg2 then return end
-        if inp.UserInputType~=Enum.UserInputType.MouseMovement and inp.UserInputType~=Enum.UserInputType.Touch then return end
-        local cm=Vector2.new(inp.Position.X,inp.Position.Y)
+        if inp3.UserInputType~=Enum.UserInputType.MouseMovement and inp3.UserInputType~=Enum.UserInputType.Touch then return end
+        local cm=Vector2.new(inp3.Position.X,inp3.Position.Y)
         local d=cm-sm2
         if d.Magnitude>8 then mvd2=true; sup2=true end
         local vp=workspace.CurrentCamera.ViewportSize
@@ -2303,9 +2346,9 @@ local function initNDS()
         )
     end)
 
-    NDS.conns[#NDS.conns+1]=UserInputService.InputEnded:Connect(function(inp)
+    NDS.conns[#NDS.conns+1]=UserInputService.InputEnded:Connect(function(inp3)
         if not drg2 then return end
-        if inp.UserInputType~=Enum.UserInputType.MouseButton1 and inp.UserInputType~=Enum.UserInputType.Touch then return end
+        if inp3.UserInputType~=Enum.UserInputType.MouseButton1 and inp3.UserInputType~=Enum.UserInputType.Touch then return end
         drg2=false
         if mvd2 then task.delay(0.15,function() sup2=false end) end
     end)
@@ -2342,7 +2385,6 @@ local function updateNDS(dt, now)
     local ch=getChar(); local hm=getHum(); local rt=getRoot()
     if not ch or not hm or not rt then return end
 
-    -- 自动准备/开始：点击前先识别并发送当前灾难
     if NDS.autoReady and now-NDS.lastReady>=1.2 then
         NDS.lastReady=now
         local pb=ndsFindPlay()
@@ -2434,9 +2476,7 @@ local function updateNDS(dt, now)
     end
 end
 
--- ============================================================
 -- 主循环
--- ============================================================
 local okLoop, loopErr = pcall(function()
     CN[#CN+1]=RunService.Heartbeat:Connect(function(dt)
         if S.closed then return end
