@@ -1,5 +1,5 @@
 -- ============================================================
--- MOQ 全功能版 + Supabase KEY校验 + 玩家飞行 + 双透视 + 自动发言 + 环绕黑洞 + 自然灾害专属
+-- MOQ 全功能版 + Supabase KEY校验 + 玩家飞行 + 双透视 + 自动发言 + 全服黑洞 + 自然灾害专属
 -- ============================================================
 
 local Players = game:GetService("Players")
@@ -16,7 +16,6 @@ local HttpService = game:GetService("HttpService")
 local plr = Players.LocalPlayer
 local pg = plr:WaitForChild("PlayerGui")
 
--- Supabase 配置
 local SUPA_URL = "https://pzaztfmnmxyjaofjixnf.supabase.co"
 local SUPA_KEY = "sb_publishable_XfmWX_bdRp7UDjhmO9ZTbA_psOChCcQ"
 local SUPA_TABLES = { "users", "moq", "whitelist", "profiles" }
@@ -162,7 +161,6 @@ local function showGlassError(title, sub, detail)
     end)
 end
 
--- 全局状态
 local S = {
     moqStarted = false,
     verified = false,
@@ -200,8 +198,9 @@ local S = {
     esp1 = false, esp2 = false, espFolder = nil, espHl = {}, espBox = {},
 
     bhOn = false, bhRadius = 14, bhSize = 4, bhSpeed = 2,
-    bhPull = true, bhPullForce = 150, bhAngle = 0,
+    bhPull = true, bhPullForce = 180, bhAngle = 0,
     bhParts = {}, bhFolder = nil, lastBhPull = 0,
+    bhSavedHRP = nil, bhOtherBodies = {}, bhAllSee = true,
 }
 
 local CN = {}
@@ -283,7 +282,6 @@ local function getVehicle()
     return root, seat, model
 end
 
--- Supabase 校验
 local function supabaseGet(url)
     local headers = {
         ["apikey"] = SUPA_KEY,
@@ -365,7 +363,6 @@ local function verifySupabase(cb)
     return cb(false, lastErr)
 end
 
--- 原生移动输入
 local function getNativeMoveInput()
     local x, z = 0, 0
     local vy = 0
@@ -856,20 +853,108 @@ local function updateESP()
     end
 end
 
--- 环绕黑洞
+-- 全服可见 + 吸取所有人的黑洞
 local function clearBlackHole()
     for _, p in ipairs(S.bhParts) do
         if p and p.Parent then pcall(function() p:Destroy() end) end
     end
     table.clear(S.bhParts)
+
+    for p, bv in pairs(S.bhOtherBodies) do
+        if bv and bv.Parent then pcall(function() bv:Destroy() end) end
+    end
+    table.clear(S.bhOtherBodies)
+
     if S.bhFolder and S.bhFolder.Parent then
         S.bhFolder:Destroy()
     end
     S.bhFolder = nil
+
+    if S.bhSavedHRP then
+        local saved = S.bhSavedHRP
+        local part = saved.part
+        if part and part.Parent then
+            pcall(function()
+                if part:IsA("Part") then
+                    part.Shape = saved.shape
+                end
+                part.Size = saved.size
+                part.Color = saved.color
+                part.Material = saved.material
+                part.Transparency = saved.transparency
+                part.CanCollide = saved.cancollide
+                part.TopSurface = saved.topsurface
+                part.BottomSurface = saved.bottomsurface
+                part.CastShadow = saved.castshadow
+            end)
+        end
+        local hum = getHum()
+        if hum then
+            pcall(function()
+                hum.PlatformStand = saved.platform
+            end)
+        end
+        S.bhSavedHRP = nil
+    end
+end
+
+local function setupCopiedBlackHoleCore()
+    if S.bhSavedHRP then
+        local part = S.bhSavedHRP.part
+        if part and part.Parent then
+            pcall(function()
+                part.Size = Vector3.new(S.bhSize * 2.2, S.bhSize * 2.2, S.bhSize * 2.2)
+            end)
+        end
+        return
+    end
+
+    local root = getRoot()
+    if not root then return end
+    local hum = getHum()
+
+    S.bhSavedHRP = {
+        part = root,
+        size = root.Size,
+        color = root.Color,
+        material = root.Material,
+        transparency = root.Transparency,
+        cancollide = root.CanCollide,
+        shape = root:IsA("Part") and root.Shape or Enum.PartType.Block,
+        topsurface = root.TopSurface,
+        bottomsurface = root.BottomSurface,
+        castshadow = root.CastShadow,
+        platform = hum and hum.PlatformStand or false,
+    }
+
+    pcall(function()
+        if root:IsA("Part") then
+            root.Shape = Enum.PartType.Ball
+        end
+        root.Size = Vector3.new(S.bhSize * 2.2, S.bhSize * 2.2, S.bhSize * 2.2)
+        root.Color = Color3.fromRGB(0, 0, 0)
+        root.Material = Enum.Material.Neon
+        root.Transparency = 0.12
+        root.CanCollide = true
+        root.TopSurface = Enum.SurfaceType.Smooth
+        root.BottomSurface = Enum.SurfaceType.Smooth
+        root.CastShadow = false
+    end)
+    if hum then
+        pcall(function()
+            hum.PlatformStand = true
+            hum:ChangeState(Enum.HumanoidStateType.Physics)
+        end)
+    end
+    pcall(function()
+        if root:CanSetNetworkOwnership() then
+            root:SetNetworkOwner(plr)
+        end
+    end)
 end
 
 local function ensureBlackHoleParts()
-    local count = 6
+    local count = 8
     if not S.bhFolder or not S.bhFolder.Parent then
         local f = Instance.new("Folder")
         f.Name = "MOQ_BlackHole_Local"
@@ -892,9 +977,9 @@ local function ensureBlackHoleParts()
         p.Parent = S.bhFolder
 
         local light = Instance.new("PointLight")
-        light.Color = Color3.fromRGB(120,60,255)
-        light.Range = 18
-        light.Brightness = 2
+        light.Color = Color3.fromRGB(140, 70, 255)
+        light.Range = 22
+        light.Brightness = 2.5
         light.Parent = p
 
         table.insert(S.bhParts, p)
@@ -910,14 +995,16 @@ end
 
 local function updateBlackHole(dt, now)
     if not S.bhOn or not S.moqStarted or S.closed then
-        if S.bhFolder then clearBlackHole() end
+        if S.bhFolder or S.bhSavedHRP then clearBlackHole() end
         return
     end
     local rt = getRoot() or getTelePart()
     if not rt then return end
 
+    setupCopiedBlackHoleCore()
     ensureBlackHoleParts()
-    local center = rt.Position + Vector3.new(0, 3, 0)
+
+    local center = rt.Position
     S.bhAngle += S.bhSpeed * dt
 
     local n = #S.bhParts
@@ -925,31 +1012,118 @@ local function updateBlackHole(dt, now)
         local ang = S.bhAngle + (i - 1) * (math.pi * 2 / n)
         local pos = center + Vector3.new(
             math.cos(ang) * S.bhRadius,
-            math.sin(ang * 2) * (S.bhRadius * 0.25),
+            math.sin(ang * 2) * (S.bhRadius * 0.28),
             math.sin(ang) * S.bhRadius
         )
         pcall(function()
-            p.CFrame = CFrame.new(pos) * CFrame.Angles(ang, ang, ang)
+            p.CFrame = CFrame.new(pos) * CFrame.Angles(ang, ang * 1.5, ang)
         end)
     end
 
-    if S.bhPull and now - S.lastBhPull >= 0.12 then
+    if S.bhPull and now - S.lastBhPull >= 0.08 then
         S.lastBhPull = now
         local radius = S.bhRadius * 3
+        local myChar = getChar()
+        local myPart = getRoot()
+
+        -- 1) 吸取所有未锚定部件 / 载具 / 道具
         local op = OverlapParams.new()
         op.FilterType = Enum.RaycastFilterType.Exclude
-        op.FilterDescendantsInstances = { getChar(), S.bhFolder }
+        op.FilterDescendantsInstances = { myChar, S.bhFolder }
         local parts = {}
         pcall(function()
             parts = workspace:GetPartBoundsInRadius(center, radius, op)
         end)
+
         for _, p in ipairs(parts) do
-            if p and p.Parent and not p.Anchored then
+            if p and p.Parent and p ~= myPart and not p.Anchored then
                 local diff = center - p.Position
-                if diff.Magnitude > 1 and diff.Magnitude < radius then
+                local dist = diff.Magnitude
+                if dist > 0.5 and dist < radius then
+                    local dir = diff.Unit
+                    local tangent = center:Cross(diff)
+                    if tangent.Magnitude > 0.01 then
+                        tangent = tangent.Unit
+                    else
+                        tangent = Vector3.zero
+                    end
+                    local finalDir = (dir + tangent * 0.35).Unit
+                    local pullVel = finalDir * math.clamp(S.bhPullForce * (1 - dist / radius * 0.5), 40, 600)
+
                     pcall(function()
-                        p.AssemblyLinearVelocity = diff.Unit * S.bhPullForce
+                        if p:CanSetNetworkOwnership() then
+                            p:SetNetworkOwner(plr)
+                        end
                     end)
+
+                    pcall(function()
+                        p.AssemblyLinearVelocity = pullVel
+                    end)
+                    pcall(function()
+                        p:ApplyImpulse(finalDir * p.AssemblyMass * S.bhPullForce * 0.25)
+                    end)
+
+                    local cons = p:FindFirstChildWhichIsA("LinearVelocity")
+                    if cons then
+                        pcall(function()
+                            cons.VectorVelocity = pullVel
+                            cons.Enabled = true
+                        end)
+                    end
+                end
+            end
+        end
+
+        -- 2) 吸取所有玩家（本地高力吸引 + 尝试抢所有权 + 物理碰撞复制）
+        for _, other in ipairs(Players:GetPlayers()) do
+            if other ~= plr and other.Character then
+                local tr = other.Character:FindFirstChild("HumanoidRootPart")
+                if tr and not tr.Anchored then
+                    local diff = center - tr.Position
+                    local dist = diff.Magnitude
+                    if dist > 0.5 and dist < radius then
+                        local dir = diff.Unit
+                        local tangent = center:Cross(diff)
+                        if tangent.Magnitude > 0.01 then tangent = tangent.Unit else tangent = Vector3.zero end
+                        local finalDir = (dir + tangent * 0.25).Unit
+
+                        pcall(function()
+                            if tr:CanSetNetworkOwnership() then
+                                tr:SetNetworkOwner(plr)
+                            end
+                        end)
+
+                        local bv = S.bhOtherBodies[tr]
+                        if not bv or not bv.Parent then
+                            bv = Instance.new("BodyVelocity")
+                            bv.Name = "MOQ_BH_Attract"
+                            bv.MaxForce = Vector3.new(1e7,1e7,1e7)
+                            bv.P = 15000
+                            bv.Parent = tr
+                            S.bhOtherBodies[tr] = bv
+                        end
+                        pcall(function()
+                            bv.Velocity = finalDir * math.clamp(S.bhPullForce * 1.6, 80, 500)
+                        end)
+
+                        pcall(function()
+                            tr:ApplyImpulse(finalDir * tr.AssemblyMass * S.bhPullForce * 0.45)
+                        end)
+
+                        -- 把本地复制的黑洞核心逐步移向玩家附近，使碰撞物理也吸/推
+                        if S.bhSavedHRP and S.bhSavedHRP.part == rt then
+                            local targetPos = tr.Position - dir * math.max(2, S.bhSize)
+                            if (rt.Position - targetPos).Magnitude < radius then
+                                pcall(function()
+                                    rt.AssemblyLinearVelocity = (targetPos - rt.Position).Unit * math.min(220, S.bhPullForce * 1.2)
+                                end)
+                            end
+                        end
+                    else
+                        local bv = S.bhOtherBodies[tr]
+                        if bv and bv.Parent then bv:Destroy() end
+                        S.bhOtherBodies[tr] = nil
+                    end
                 end
             end
         end
@@ -959,8 +1133,9 @@ end
 local function toggleBlackHole()
     S.bhOn = not S.bhOn
     if S.bhOn then
+        setupCopiedBlackHoleCore()
         ensureBlackHoleParts()
-        notify("环绕黑洞已开启")
+        notify("全服黑洞已开启（所有人可见/吸取）")
     else
         clearBlackHole()
         notify("环绕黑洞已关闭")
@@ -1308,7 +1483,6 @@ local mainUiOk, mainUiErr = pcall(function()
     local colTop = topBtn("收起", 386, 38, Color3.fromRGB(60,65,78))
     local clsTop = topBtn("×", 428, 24, Color3.fromRGB(150,45,45))
 
-    -- 公告区：是否启动MOQ
     local bn = Instance.new("Frame")
     bn.BackgroundColor3 = Color3.fromRGB(24,32,44)
     bn.BackgroundTransparency = 0.15
@@ -1357,7 +1531,6 @@ local mainUiOk, mainUiErr = pcall(function()
     sn.Parent = bn
     local snc = Instance.new("UICorner"); snc.CornerRadius = UDim.new(0,6); snc.Parent = sn
 
-    -- 主体
     local bd = Instance.new("Frame")
     bd.BackgroundTransparency = 1
     bd.Size = UDim2.new(1,-10,1,-70)
@@ -1393,7 +1566,7 @@ local mainUiOk, mainUiErr = pcall(function()
         {"旋转与范围","rotate"},
         {"玩家飞行","pfly"},
         {"传送与甩飞","tele"},
-        {"环绕黑洞","bh"},
+        {"全服黑洞","bh"},
         {"自动发言","chat"},
         {"透视","esp"},
         {"时间与自瞄","misc"},
@@ -1579,7 +1752,7 @@ local mainUiOk, mainUiErr = pcall(function()
         ai("您当前的服务器位置ID", tostring(game.PlaceId))
     end
 
-    -- 2 本地玩家（修复 pages["local"]）
+    -- 2 本地玩家
     do
         local p = pages["local"]
         lab(p,"行走速度",4); local wi=inp(p,20,20); local wb=btn(p,"应用行走速度",46)
@@ -1742,24 +1915,24 @@ local mainUiOk, mainUiErr = pcall(function()
         flb.MouseButton1Click:Connect(flingNearbyPlayers)
     end
 
-    -- 7 环绕黑洞
+    -- 7 全服黑洞
     do
         local p = pages["bh"]
         lab(p,"环绕黑洞半径",4); local ri=inp(p,S.bhRadius,20)
         lab(p,"球体大小",46); local szi=inp(p,S.bhSize,62)
         lab(p,"旋转速度",88); local spi=inp(p,S.bhSpeed,104)
         lab(p,"引力强度",130); local fi=inp(p,S.bhPullForce,146)
-        local bhBtn=btn(p,"环绕黑洞：关",174,Color3.fromRGB(65,65,72),26)
+        local bhBtn=btn(p,"全服黑洞：关",174,Color3.fromRGB(65,65,72),26)
         local pullBtn=btn(p,"引力吸取：开",204,Color3.fromRGB(40,125,80),24)
         local clrBtn=btn(p,"立即清除黑洞",230,Color3.fromRGB(140,60,60),24)
 
         ri.FocusLost:Connect(function() local n=tonumber(ri.Text); if n then S.bhRadius=math.clamp(n,3,60); ri.Text=tostring(S.bhRadius) end end)
-        szi.FocusLost:Connect(function() local n=tonumber(szi.Text); if n then S.bhSize=math.clamp(n,1,20); szi.Text=tostring(S.bhSize) end end)
+        szi.FocusLost:Connect(function() local n=tonumber(szi.Text); if n then S.bhSize=math.clamp(n,1,20); szi.Text=tostring(S.bhSize); if S.bhOn then setupCopiedBlackHoleCore() end end)
         spi.FocusLost:Connect(function() local n=tonumber(spi.Text); if n then S.bhSpeed=math.clamp(n,0.1,15); spi.Text=tostring(S.bhSpeed) end end)
         fi.FocusLost:Connect(function() local n=tonumber(fi.Text); if n then S.bhPullForce=math.clamp(n,10,2000); fi.Text=tostring(S.bhPullForce) end end)
         bhBtn.MouseButton1Click:Connect(function()
             toggleBlackHole()
-            bhBtn.Text=S.bhOn and "环绕黑洞：开" or "环绕黑洞：关"
+            bhBtn.Text=S.bhOn and "全服黑洞：开" or "全服黑洞：关"
             bhBtn.BackgroundColor3=S.bhOn and Color3.fromRGB(40,125,80) or Color3.fromRGB(65,65,72)
         end)
         pullBtn.MouseButton1Click:Connect(function()
@@ -1770,7 +1943,7 @@ local mainUiOk, mainUiErr = pcall(function()
         clrBtn.MouseButton1Click:Connect(function()
             S.bhOn=false
             clearBlackHole()
-            bhBtn.Text="环绕黑洞：关"
+            bhBtn.Text="全服黑洞：关"
             bhBtn.BackgroundColor3=Color3.fromRGB(65,65,72)
             notify("已清除黑洞")
         end)
@@ -2054,7 +2227,7 @@ _G.MOQ_KillAll = function(reason)
     showGlassError("SU数据库校验失败", "真实UID / MOQ值校验未通过，已强制关闭", reason)
 end
 
--- 自然灾害模拟器专属
+-- 自然灾害专属
 local isNDS=false
 pcall(function()
     local nm=tostring(game.Name or ""):lower()
