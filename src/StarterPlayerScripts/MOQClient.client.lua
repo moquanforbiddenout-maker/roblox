@@ -1,5 +1,5 @@
 -- ============================================================
--- MOQ 全功能全服同步版（完整修复 + 森林99天专属召唤版）
+-- MOQ 全功能全服同步版（完整修复 + 森林99个夜晚 + 手动面包店版）
 -- 保留原 SUPA_URL / SUPA_KEY / 校验逻辑 / 主面板 / 全部现有功能
 -- ============================================================
 
@@ -23,7 +23,7 @@ local SUPA_KEY = "sb_publishable_XfmWX_bdRp7UDjhmO9ZTbA_psOChCcQ"
 local SUPA_TABLES = { "users", "moq", "whitelist", "profiles" }
 local SUPA_UID_COLS = { "uid", "user_id", "id" }
 
-for _, n in ipairs({"MOQDock","MOQ_NDS_Dock","MOQ_99Nights_Dock","MOQCloseConfirm","MOQ_GlassError","MOQFloat"}) do
+for _, n in ipairs({"MOQDock","MOQ_NDS_Dock","MOQ_99Nights_Dock","MOQ_Bakery_Dock","MOQCloseConfirm","MOQ_GlassError","MOQFloat"}) do
     local o = pg:FindFirstChild(n)
     if o then o:Destroy() end
 end
@@ -1071,7 +1071,7 @@ end
 local function isOwnUI(d)
     local p = d
     while p do
-        if p.Name == "MOQDock" or p.Name == "MOQ_NDS_Dock" or p.Name == "MOQ_99Nights_Dock" or p.Name == "MOQCloseConfirm" then
+        if p.Name == "MOQDock" or p.Name == "MOQ_NDS_Dock" or p.Name == "MOQ_99Nights_Dock" or p.Name == "MOQ_Bakery_Dock" or p.Name == "MOQCloseConfirm" then
             return true
         end
         p = p.Parent
@@ -1312,7 +1312,7 @@ local function checkAvoid()
 end
 
 -- ============================================================
--- 在森林生存99天（99 Nights in the Forest）专属召唤模块
+-- 在森林中的99个夜晚专属召唤模块
 -- ============================================================
 local F99 = {
     ui = nil,
@@ -1466,6 +1466,7 @@ local function is99NightsPlace()
         return game.PlaceId == 79546208627805
             or nm:find("99 nights")
             or nm:find("forest")
+            or nm:find("森林中的99个夜晚")
             or nm:find("森林生存99天")
     end)
     return ok and res or false
@@ -1484,7 +1485,7 @@ local function init99NightsUI()
     local mn = Instance.new("Frame")
     mn.Name = "MOQ99Frame"
     mn.Position = UDim2.new(0, 16, 0, 140)
-    mn.Size = UDim2.fromOffset(176, 42)
+    mn.Size = UDim2.fromOffset(188, 42)
     mn.BackgroundColor3 = Color3.fromRGB(14, 24, 18)
     mn.BackgroundTransparency = 0.12
     mn.BorderSizePixel = 0
@@ -1497,14 +1498,14 @@ local function init99NightsUI()
 
     local tg = Instance.new("TextButton")
     tg.Size = UDim2.fromScale(1, 1); tg.BackgroundTransparency = 1
-    tg.Text = "森林99天召唤"; tg.TextColor3 = Color3.fromRGB(210, 255, 225); tg.TextSize = 14; tg.Font = Enum.Font.GothamBold; tg.Parent = mn
+    tg.Text = "森林99个夜晚"; tg.TextColor3 = Color3.fromRGB(210, 255, 225); tg.TextSize = 14; tg.Font = Enum.Font.GothamBold; tg.Parent = mn
 
     local hd = Instance.new("Frame")
     hd.Size = UDim2.new(1, 0, 0, 28); hd.BackgroundColor3 = Color3.fromRGB(20, 36, 26); hd.Visible = false; hd.Parent = mn
 
     local hl = Instance.new("TextLabel")
     hl.BackgroundTransparency = 1; hl.Position = UDim2.fromOffset(8, 0); hl.Size = UDim2.new(1, -66, 1, 0)
-    hl.Text = "森林99天专属"; hl.TextColor3 = Color3.new(1, 1, 1); hl.TextSize = 12; hl.Font = Enum.Font.GothamBold; hl.TextXAlignment = Enum.TextXAlignment.Left; hl.Parent = hd
+    hl.Text = "森林中的99个夜晚"; hl.TextColor3 = Color3.new(1, 1, 1); hl.TextSize = 12; hl.Font = Enum.Font.GothamBold; hl.TextXAlignment = Enum.TextXAlignment.Left; hl.Parent = hd
 
     local col = Instance.new("TextButton")
     col.Size = UDim2.fromOffset(36, 20); col.Position = UDim2.new(1, -60, 0, 4); col.BackgroundColor3 = Color3.fromRGB(60, 75, 65)
@@ -1558,7 +1559,7 @@ local function init99NightsUI()
     local expanded = false
     local function setExp(v)
         expanded = v; tg.Visible = not v; hd.Visible = v; body.Visible = v
-        TweenService:Create(mn, TweenInfo.new(0.2), { Size = v and UDim2.fromOffset(204, 240) or UDim2.fromOffset(176, 42) }):Play()
+        TweenService:Create(mn, TweenInfo.new(0.2), { Size = v and UDim2.fromOffset(204, 240) or UDim2.fromOffset(188, 42) }):Play()
         TweenService:Create(cc, TweenInfo.new(0.2), { CornerRadius = v and UDim.new(0, 14) or UDim.new(1, 0) }):Play()
     end
 
@@ -1578,6 +1579,212 @@ local function close99NightsUI()
     F99.autoPullDrops = false
     if F99.ui and F99.ui.Parent then pcall(function() F99.ui:Destroy() end) end
     F99.ui, F99.main = nil, nil
+end
+
+-- ============================================================
+-- Build a Bakery（面包店）手动专属模块
+-- ============================================================
+local BBAK = {
+    ui = nil,
+    main = nil,
+    manualEnabled = false,
+    goldAmount = 1000,
+    autoCollectCash = false,
+    lastCollect = 0,
+    lastScan = 0,
+    cachedCoinRemotes = {},
+    status = nil,
+}
+
+local function scanBakeryCoinRemotes(force)
+    local now = os.clock()
+    if not force and now - BBAK.lastScan < 5 and #BBAK.cachedCoinRemotes > 0 then
+        return BBAK.cachedCoinRemotes
+    end
+    BBAK.lastScan = now
+    local list = {}
+    pcall(function()
+        for _, d in ipairs(ReplicatedStorage:GetDescendants()) do
+            if d:IsA("RemoteEvent") or d:IsA("RemoteFunction") then
+                local n = d.Name:lower()
+                if n:find("coin") or n:find("cash") or n:find("money")
+                    or n:find("reward") or n:find("claim") or n:find("deliver") or n:find("gold") then
+                    table.insert(list, d)
+                end
+            end
+        end
+    end)
+    BBAK.cachedCoinRemotes = list
+    return list
+end
+
+local function tryBakeryCustomGold()
+    if S.closed or not S.moqStarted then
+        notify("请先启动 MOQ")
+        return
+    end
+    local amt = math.clamp(tonumber(BBAK.goldAmount) or 1, 1, 1e9)
+    local remotes = scanBakeryCoinRemotes(true)
+    local hits = 0
+
+    for _, rem in ipairs(remotes) do
+        local ok = pcall(function()
+            if rem:IsA("RemoteEvent") then
+                rem:FireServer(amt)
+            elseif rem:IsA("RemoteFunction") then
+                rem:InvokeServer(amt)
+            end
+        end)
+        if ok then hits += 1 end
+    end
+
+    if BBAK.status then
+        BBAK.status.Text = string.format("金币试探 %d: 候选%d", amt, hits)
+    end
+    if hits > 0 then
+        notify(string.format("已试探金币接口 x%d（命中%d，服务端校验会拦截无效改钱）", amt, hits))
+    else
+        notify("未检出可试探的金币/现金 Remote")
+    end
+end
+
+local function collectBakeryCash(maxTake)
+    local root = getRoot()
+    if not root then return 0 end
+    local taken = 0
+    local limit = math.max(1, maxTake or 8)
+    for _, d in ipairs(workspace:GetDescendants()) do
+        if taken >= limit then break end
+        if d:IsA("ProximityPrompt") and d.Enabled then
+            local parent = d.Parent
+            local pos = parent and (parent:IsA("BasePart") and parent.Position or (parent:IsA("Model") and parent:GetPivot().Position))
+            if pos and (pos - root.Position).Magnitude <= 35 then
+                local txt = (d.ActionText .. " " .. d.ObjectText .. " " .. d.Name):lower()
+                if txt:find("cash") or txt:find("coin") or txt:find("collect") or txt:find("claim") or txt:find("收") or txt:find("领") then
+                    local ok = pcall(function()
+                        if type(fireproximityprompt) == "function" then
+                            fireproximityprompt(d)
+                        else
+                            d:InputHoldBegin()
+                            task.delay(0.05, function() pcall(function() d:InputHoldEnd() end) end)
+                        end
+                    end)
+                    if ok then taken += 1 end
+                end
+            end
+        end
+    end
+    return taken
+end
+
+local function closeBakeryUI()
+    BBAK.autoCollectCash = false
+    if BBAK.ui and BBAK.ui.Parent then pcall(function() BBAK.ui:Destroy() end) end
+    BBAK.ui, BBAK.main, BBAK.status = nil, nil, nil
+end
+
+local function initBakeryUI()
+    if BBAK.ui and BBAK.ui.Parent then return end
+
+    local g = Instance.new("ScreenGui")
+    g.Name = "MOQ_Bakery_Dock"
+    g.ResetOnSpawn = false
+    g.IgnoreGuiInset = true
+    g.DisplayOrder = 999995
+    g.Parent = pg
+
+    local mn = Instance.new("Frame")
+    mn.Name = "MOQBakeryFrame"
+    mn.Position = UDim2.new(0, 16, 0, 192)
+    mn.Size = UDim2.fromOffset(188, 42)
+    mn.BackgroundColor3 = Color3.fromRGB(36, 24, 16)
+    mn.BackgroundTransparency = 0.12
+    mn.BorderSizePixel = 0
+    mn.Active = true
+    mn.ClipsDescendants = true
+    mn.Parent = g
+
+    local cc = Instance.new("UICorner"); cc.CornerRadius = UDim.new(1, 0); cc.Parent = mn
+    local st = Instance.new("UIStroke"); st.Color = Color3.fromRGB(240, 185, 110); st.Thickness = 1.6; st.Parent = mn
+
+    local tg = Instance.new("TextButton")
+    tg.Size = UDim2.fromScale(1, 1); tg.BackgroundTransparency = 1
+    tg.Text = "面包店手动面板"; tg.TextColor3 = Color3.fromRGB(255, 232, 195); tg.TextSize = 13; tg.Font = Enum.Font.GothamBold; tg.Parent = mn
+
+    local hd = Instance.new("Frame")
+    hd.Size = UDim2.new(1, 0, 0, 28); hd.BackgroundColor3 = Color3.fromRGB(54, 36, 22); hd.Visible = false; hd.Parent = mn
+
+    local hl = Instance.new("TextLabel")
+    hl.BackgroundTransparency = 1; hl.Position = UDim2.fromOffset(8, 0); hl.Size = UDim2.new(1, -66, 1, 0)
+    hl.Text = "Build a Bakery"; hl.TextColor3 = Color3.new(1, 1, 1); hl.TextSize = 12; hl.Font = Enum.Font.GothamBold; hl.TextXAlignment = Enum.TextXAlignment.Left; hl.Parent = hd
+
+    local col = Instance.new("TextButton")
+    col.Size = UDim2.fromOffset(36, 20); col.Position = UDim2.new(1, -60, 0, 4); col.BackgroundColor3 = Color3.fromRGB(85, 70, 58)
+    col.Text = "收起"; col.TextColor3 = Color3.new(1, 1, 1); col.TextSize = 10; col.Font = Enum.Font.GothamBold; col.Parent = hd
+
+    local cls = Instance.new("TextButton")
+    cls.Size = UDim2.fromOffset(20, 20); cls.Position = UDim2.new(1, -22, 0, 4); cls.BackgroundColor3 = Color3.fromRGB(150, 45, 45)
+    cls.Text = "×"; cls.TextColor3 = Color3.new(1, 1, 1); cls.TextSize = 11; cls.Font = Enum.Font.GothamBold; cls.Parent = hd
+
+    local body = Instance.new("Frame")
+    body.BackgroundTransparency = 1; body.Position = UDim2.fromOffset(6, 32); body.Size = UDim2.new(1, -12, 1, -38); body.Visible = false; body.Parent = mn
+
+    local status = Instance.new("TextLabel")
+    status.Size = UDim2.new(1, 0, 0, 22); status.BackgroundColor3 = Color3.fromRGB(62, 42, 26)
+    status.Text = "状态：手动就绪"; status.TextColor3 = Color3.fromRGB(255, 228, 185); status.TextSize = 10; status.Font = Enum.Font.GothamMedium; status.Parent = body
+    Instance.new("UICorner", status).CornerRadius = UDim.new(0, 6)
+    BBAK.status = status
+
+    local goldBox = Instance.new("TextBox")
+    goldBox.Position = UDim2.fromOffset(0, 26); goldBox.Size = UDim2.new(1, 0, 0, 22); goldBox.BackgroundColor3 = Color3.fromRGB(48, 38, 30)
+    goldBox.Text = tostring(BBAK.goldAmount); goldBox.TextColor3 = Color3.new(1, 1, 1); goldBox.TextSize = 11; goldBox.Font = Enum.Font.GothamMedium; goldBox.Parent = body
+    Instance.new("UICorner", goldBox).CornerRadius = UDim.new(0, 6)
+    goldBox.FocusLost:Connect(function()
+        local n = tonumber(goldBox.Text)
+        if n then BBAK.goldAmount = math.clamp(math.floor(n), 1, 1e9); goldBox.Text = tostring(BBAK.goldAmount) end
+    end)
+
+    local tryBtn = Instance.new("TextButton")
+    tryBtn.Position = UDim2.fromOffset(0, 54); tryBtn.Size = UDim2.new(1, 0, 0, 26); tryBtn.BackgroundColor3 = Color3.fromRGB(175, 118, 34)
+    tryBtn.Text = "试探增加金币"; tryBtn.TextColor3 = Color3.new(1, 1, 1); tryBtn.TextSize = 11; tryBtn.Font = Enum.Font.GothamBold; tryBtn.Parent = body
+    Instance.new("UICorner", tryBtn).CornerRadius = UDim.new(0, 6)
+    tryBtn.MouseButton1Click:Connect(tryBakeryCustomGold)
+
+    local onceBtn = Instance.new("TextButton")
+    onceBtn.Position = UDim2.fromOffset(0, 86); onceBtn.Size = UDim2.new(1, 0, 0, 26); onceBtn.BackgroundColor3 = Color3.fromRGB(76, 112, 68)
+    onceBtn.Text = "一键收款/领取"; onceBtn.TextColor3 = Color3.new(1, 1, 1); onceBtn.TextSize = 11; onceBtn.Font = Enum.Font.GothamBold; onceBtn.Parent = body
+    Instance.new("UICorner", onceBtn).CornerRadius = UDim.new(0, 6)
+    onceBtn.MouseButton1Click:Connect(function()
+        local n = collectBakeryCash(12)
+        notify("已尝试触发收款交互: " .. tostring(n))
+    end)
+
+    local autoBtn = Instance.new("TextButton")
+    autoBtn.Position = UDim2.fromOffset(0, 118); autoBtn.Size = UDim2.new(1, 0, 0, 24); autoBtn.BackgroundColor3 = Color3.fromRGB(65, 65, 72)
+    autoBtn.Text = "自动收款：关"; autoBtn.TextColor3 = Color3.new(1, 1, 1); autoBtn.TextSize = 10; autoBtn.Font = Enum.Font.GothamBold; autoBtn.Parent = body
+    Instance.new("UICorner", autoBtn).CornerRadius = UDim.new(0, 6)
+    autoBtn.MouseButton1Click:Connect(function()
+        BBAK.autoCollectCash = not BBAK.autoCollectCash
+        autoBtn.Text = BBAK.autoCollectCash and "自动收款：开" or "自动收款：关"
+        autoBtn.BackgroundColor3 = BBAK.autoCollectCash and Color3.fromRGB(40, 125, 80) or Color3.fromRGB(65, 65, 72)
+    end)
+
+    local expanded = false
+    local function setExp(v)
+        expanded = v; tg.Visible = not v; hd.Visible = v; body.Visible = v
+        TweenService:Create(mn, TweenInfo.new(0.2), { Size = v and UDim2.fromOffset(204, 184) or UDim2.fromOffset(188, 42) }):Play()
+        TweenService:Create(cc, TweenInfo.new(0.2), { CornerRadius = v and UDim.new(0, 14) or UDim.new(1, 0) }):Play()
+    end
+
+    tg.MouseButton1Click:Connect(function() if not S.closed then setExp(true) end end)
+    col.MouseButton1Click:Connect(function() setExp(false) end)
+    cls.MouseButton1Click:Connect(function()
+        BBAK.manualEnabled = false
+        closeBakeryUI()
+    end)
+
+    BBAK.ui, BBAK.main = g, mn
+    setExp(false)
 end
 
 -- 主界面
@@ -1640,7 +1847,7 @@ local uiOk, uiErr = pcall(function()
     local tabs = {
         {"用户信息", "userinfo"}, {"本地玩家", "local"}, {"通用", "general"}, {"旋转与范围", "rotate"},
         {"玩家飞行", "pfly"}, {"传送与甩飞", "tele"}, {"全服黑洞", "bh"}, {"自动发言", "chat"},
-        {"透视", "esp"}, {"时间与自瞄", "misc"}, {"森林99天", "f99"},
+        {"透视", "esp"}, {"时间与自瞄", "misc"}, {"森林99个夜晚", "f99"}, {"面包店(手动)", "bakery"},
     }
     local pages, tbs = {}, {}
 
@@ -1872,7 +2079,7 @@ local uiOk, uiErr = pcall(function()
         ab.MouseButton1Click:Connect(function() S.aimbotEnabled = not S.aimbotEnabled; ab.Text = S.aimbotEnabled and "自瞄：开" or "自瞄：关"; ab.BackgroundColor3 = S.aimbotEnabled and Color3.fromRGB(40, 125, 80) or Color3.fromRGB(65, 65, 72) end)
     end
 
-    -- 11 森林99天专属
+    -- 11 在森林中的99个夜晚专属
     do
         local p = pages["f99"]
         lab(p, "召唤数量 (1-50)", 4)
@@ -1893,11 +2100,49 @@ local uiOk, uiErr = pcall(function()
         bopen.MouseButton1Click:Connect(function()
             if F99.ui and F99.ui.Parent then
                 close99NightsUI()
-                notify("已关闭森林99天悬浮面板")
+                notify("已关闭森林中的99个夜晚悬浮面板")
             else
                 F99.enabled = true
                 init99NightsUI()
-                notify("已打开森林99天悬浮面板")
+                notify("已打开森林中的99个夜晚悬浮面板")
+            end
+        end)
+    end
+
+    -- 12 Build a Bakery（手动专属）
+    do
+        local p = pages["bakery"]
+        lab(p, "手动模式：不自动切服，需手动开启", 4)
+        lab(p, "自定义金币数量 (仅接口试探)", 22)
+        local gi = inp(p, BBAK.goldAmount, 40)
+        gi.FocusLost:Connect(function()
+            local n = tonumber(gi.Text)
+            if n then BBAK.goldAmount = math.clamp(math.floor(n), 1, 1e9); gi.Text = tostring(BBAK.goldAmount) end
+        end)
+        local btry = btn(p, "试探增加金币", 68, Color3.fromRGB(175, 118, 34))
+        local bonce = btn(p, "一键收款/领取", 94, Color3.fromRGB(76, 112, 68))
+        local bauto = btn(p, "自动收款：关", 120, Color3.fromRGB(65, 65, 72))
+        local bpanel = btn(p, "手动打开/关闭面包店悬浮窗", 146, Color3.fromRGB(120, 78, 36))
+
+        btry.MouseButton1Click:Connect(tryBakeryCustomGold)
+        bonce.MouseButton1Click:Connect(function()
+            local n = collectBakeryCash(12)
+            notify("已尝试触发收款交互: " .. tostring(n))
+        end)
+        bauto.MouseButton1Click:Connect(function()
+            BBAK.autoCollectCash = not BBAK.autoCollectCash
+            bauto.Text = BBAK.autoCollectCash and "自动收款：开" or "自动收款：关"
+            bauto.BackgroundColor3 = BBAK.autoCollectCash and Color3.fromRGB(40, 125, 80) or Color3.fromRGB(65, 65, 72)
+        end)
+        bpanel.MouseButton1Click:Connect(function()
+            if BBAK.ui and BBAK.ui.Parent then
+                BBAK.manualEnabled = false
+                closeBakeryUI()
+                notify("已关闭面包店手动悬浮窗")
+            else
+                BBAK.manualEnabled = true
+                initBakeryUI()
+                notify("已打开面包店手动悬浮窗")
             end
         end)
     end
@@ -1937,6 +2182,7 @@ local uiOk, uiErr = pcall(function()
 
     sn.MouseButton1Click:Connect(function()
         S.moqStarted, S.driving, S.autoChat, S.bhOn = false, false, false, false
+        BBAK.autoCollectCash = false
         stopPlayerFly(); stopTeleportFly(); restoreBlackHole(); clearKeys(); clearHeldBtns()
         updateBanner()
         notify("MOQ 已停止")
@@ -1988,7 +2234,7 @@ local uiOk, uiErr = pcall(function()
     local function closeScript()
         if S.closed then return end
         S.closed, S.driving = true, false
-        stopPlayerFly(); stopTeleportFly(); restoreBlackHole(); clearKeys(); clearHeldBtns(); clearAllESP(); close99NightsUI()
+        stopPlayerFly(); stopTeleportFly(); restoreBlackHole(); clearKeys(); clearHeldBtns(); clearAllESP(); close99NightsUI(); closeBakeryUI()
         if _G.MOQ_CloseNDS then pcall(_G.MOQ_CloseNDS) end
         for _, c in ipairs(CN) do pcall(function() c:Disconnect() end) end
         for _, c in ipairs(dcs) do pcall(function() c:Disconnect() end) end
@@ -2024,13 +2270,14 @@ end
 
 _G.MOQ_KillAll = function(reason)
     S.verified, S.moqStarted, S.driving, S.closed = false, false, false, true
-    stopPlayerFly(); stopTeleportFly(); restoreBlackHole(); clearKeys(); clearHeldBtns(); clearAllESP(); close99NightsUI()
+    stopPlayerFly(); stopTeleportFly(); restoreBlackHole(); clearKeys(); clearHeldBtns(); clearAllESP(); close99NightsUI(); closeBakeryUI()
     if _G.MOQ_CloseNDS then pcall(_G.MOQ_CloseNDS) end
     for _, c in ipairs(CN) do pcall(function() c:Disconnect() end) end
     table.clear(CN)
     local g1 = pg:FindFirstChild("MOQDock"); if g1 then g1:Destroy() end
     local g2 = pg:FindFirstChild("MOQ_NDS_Dock"); if g2 then g2:Destroy() end
     local g3 = pg:FindFirstChild("MOQ_99Nights_Dock"); if g3 then g3:Destroy() end
+    local g4 = pg:FindFirstChild("MOQ_Bakery_Dock"); if g4 then g4:Destroy() end
     showGlassError("SU数据库校验失败", "真实UID / MOQ值校验未通过，已强制关闭", reason)
 end
 
@@ -2040,6 +2287,9 @@ _G.MOQ_OnStartChanged = function(started)
         if F99.main then F99.main.Visible = true end
     elseif F99.main then
         F99.main.Visible = false
+    end
+    if BBAK.main then
+        BBAK.main.Visible = (started and BBAK.manualEnabled)
     end
 end
 
@@ -2067,6 +2317,11 @@ local okLoop, loopErr = pcall(function()
             for _, cfgItem in pairs(F99_ITEMS) do
                 f99PullMatchingDrops(cfgItem.keywords, 2)
             end
+        end
+
+        if BBAK.autoCollectCash and now - BBAK.lastCollect >= 1.2 then
+            BBAK.lastCollect = now
+            collectBakeryCash(8)
         end
 
         if S.esp1 or S.esp2 then
