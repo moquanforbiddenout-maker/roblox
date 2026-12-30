@@ -1,5 +1,5 @@
 -- ============================================================
--- MOQ 全功能全服同步版（完整修复 + 森林99个夜晚 + 手动面包店版）
+-- MOQ 全功能全服同步版（完整修复 + 森林99个夜晚 + 手动面包店 + 扫月亮版）
 -- 保留原 SUPA_URL / SUPA_KEY / 校验逻辑 / 主面板 / 全部现有功能
 -- ============================================================
 
@@ -23,7 +23,7 @@ local SUPA_KEY = "sb_publishable_XfmWX_bdRp7UDjhmO9ZTbA_psOChCcQ"
 local SUPA_TABLES = { "users", "moq", "whitelist", "profiles" }
 local SUPA_UID_COLS = { "uid", "user_id", "id" }
 
-for _, n in ipairs({"MOQDock","MOQ_NDS_Dock","MOQ_99Nights_Dock","MOQ_Bakery_Dock","MOQCloseConfirm","MOQ_GlassError","MOQFloat"}) do
+for _, n in ipairs({"MOQDock","MOQ_NDS_Dock","MOQ_99Nights_Dock","MOQ_Bakery_Dock","MOQ_Moon_Dock","MOQCloseConfirm","MOQ_GlassError","MOQFloat"}) do
     local o = pg:FindFirstChild(n)
     if o then o:Destroy() end
 end
@@ -1071,7 +1071,7 @@ end
 local function isOwnUI(d)
     local p = d
     while p do
-        if p.Name == "MOQDock" or p.Name == "MOQ_NDS_Dock" or p.Name == "MOQ_99Nights_Dock" or p.Name == "MOQ_Bakery_Dock" or p.Name == "MOQCloseConfirm" then
+        if p.Name == "MOQDock" or p.Name == "MOQ_NDS_Dock" or p.Name == "MOQ_99Nights_Dock" or p.Name == "MOQ_Bakery_Dock" or p.Name == "MOQ_Moon_Dock" or p.Name == "MOQCloseConfirm" then
             return true
         end
         p = p.Parent
@@ -1787,6 +1787,301 @@ local function initBakeryUI()
     setExp(false)
 end
 
+-- ============================================================
+-- Sweep The Moon（扫月亮）专属模块 + 背包容量修改/试探
+-- ============================================================
+local MOON = {
+    ui = nil,
+    main = nil,
+    enabled = true,
+    bagCapacity = 500,
+    autoSweepDust = false,
+    autoSellTank = false,
+    lastSweep = 0,
+    lastSell = 0,
+    lastScan = 0,
+    cachedRemotes = {},
+    savedBaseCFrame = nil,
+    status = nil,
+}
+
+local function isSweepMoonPlace()
+    local ok, res = pcall(function()
+        local nm = tostring(game.Name or ""):lower()
+        return game.PlaceId == 109576450376407
+            or game.PlaceId == 76678170614451
+            or game.PlaceId == 96702555636724
+            or game.PlaceId == 92540628028223
+            or nm:find("sweep the moon")
+            or nm:find("clean the moon")
+            or nm:find("moon cleaners")
+            or nm:find("moon sweepers")
+            or nm:find("扫月亮")
+    end)
+    return ok and res or false
+end
+
+local function moonScanRemotes(force)
+    local now = os.clock()
+    if not force and now - MOON.lastScan < 4 and #MOON.cachedRemotes > 0 then
+        return MOON.cachedRemotes
+    end
+    MOON.lastScan = now
+    local list = {}
+    pcall(function()
+        for _, d in ipairs(ReplicatedStorage:GetDescendants()) do
+            if d:IsA("RemoteEvent") or d:IsA("RemoteFunction") then
+                local n = d.Name:lower()
+                if n:find("sell") or n:find("unload") or n:find("deposit") or n:find("tank")
+                    or n:find("bag") or n:find("capacity") or n:find("upgrade") or n:find("sweep") or n:find("clean") then
+                    table.insert(list, d)
+                end
+            end
+        end
+    end)
+    MOON.cachedRemotes = list
+    return list
+end
+
+local function applyMoonBagCapacity()
+    if S.closed or not S.moqStarted then
+        notify("请先启动 MOQ")
+        return
+    end
+    local cap = math.clamp(tonumber(MOON.bagCapacity) or 500, 1, 1e9)
+    local updatedNodes = 0
+
+    for _, root in ipairs({ plr, plr:FindFirstChild("leaderstats"), getChar() }) do
+        if root then
+            pcall(function()
+                for _, d in ipairs(root:GetDescendants()) do
+                    if d:IsA("NumberValue") or d:IsA("IntValue") then
+                        local n = d.Name:lower()
+                        if n:find("max") or n:find("cap") or n:find("bag") or n:find("tank") or n:find("storage") or n:find("容量") then
+                            d.Value = cap
+                            updatedNodes += 1
+                        end
+                    end
+                end
+            end)
+        end
+    end
+
+    local remotes = moonScanRemotes(true)
+    local remoteHits = 0
+    for _, rem in ipairs(remotes) do
+        local n = rem.Name:lower()
+        if n:find("cap") or n:find("bag") or n:find("tank") or n:find("upgrade") then
+            local ok = pcall(function()
+                if rem:IsA("RemoteEvent") then
+                    rem:FireServer("Capacity", cap)
+                    rem:FireServer(cap)
+                elseif rem:IsA("RemoteFunction") then
+                    rem:InvokeServer("Capacity", cap)
+                end
+            end)
+            if ok then remoteHits += 1 end
+        end
+    end
+
+    if MOON.status then
+        MOON.status.Text = string.format("容量 %d: 本地%d/接口%d", cap, updatedNodes, remoteHits)
+    end
+    notify(string.format("容量试探 %d（本地节点%d/接口%d，服务端校验会拦截真扩容）", cap, updatedNodes, remoteHits))
+end
+
+local function moonSweepOnce(maxTake)
+    local root = getRoot()
+    if not root then return 0 end
+    doSweep()
+
+    local taken = 0
+    local limit = math.max(1, maxTake or 10)
+    for _, d in ipairs(workspace:GetDescendants()) do
+        if taken >= limit then break end
+        if d:IsA("ProximityPrompt") and d.Enabled then
+            local parent = d.Parent
+            local pos = parent and (parent:IsA("BasePart") and parent.Position or (parent:IsA("Model") and parent:GetPivot().Position))
+            if pos and (pos - root.Position).Magnitude <= 30 then
+                local txt = (d.ActionText .. " " .. d.ObjectText .. " " .. d.Name):lower()
+                if txt:find("sweep") or txt:find("clean") or txt:find("dust") or txt:find("扫") or txt:find("清") then
+                    local ok = pcall(function()
+                        if type(fireproximityprompt) == "function" then
+                            fireproximityprompt(d)
+                        else
+                            d:InputHoldBegin()
+                            task.delay(0.05, function() pcall(function() d:InputHoldEnd() end) end)
+                        end
+                    end)
+                    if ok then taken += 1 end
+                end
+            end
+        end
+    end
+    return taken
+end
+
+local function moonSellOrUnload()
+    if S.closed or not S.moqStarted then
+        notify("请先启动 MOQ")
+        return
+    end
+    local remotes = moonScanRemotes(false)
+    local hits = 0
+    for _, rem in ipairs(remotes) do
+        local n = rem.Name:lower()
+        if n:find("sell") or n:find("unload") or n:find("deposit") then
+            local ok = pcall(function()
+                if rem:IsA("RemoteEvent") then rem:FireServer()
+                elseif rem:IsA("RemoteFunction") then rem:InvokeServer() end
+            end)
+            if ok then hits += 1 end
+        end
+    end
+
+    local root = getRoot()
+    if root then
+        for _, d in ipairs(workspace:GetDescendants()) do
+            if d:IsA("ProximityPrompt") and d.Enabled then
+                local txt = (d.ActionText .. " " .. d.ObjectText .. " " .. d.Name):lower()
+                if txt:find("sell") or txt:find("unload") or txt:find("deposit") or txt:find("卸") or txt:find("卖") then
+                    local parent = d.Parent
+                    local pos = parent and (parent:IsA("BasePart") and parent.Position or (parent:IsA("Model") and parent:GetPivot().Position))
+                    if pos and (pos - root.Position).Magnitude <= 45 then
+                        pcall(function()
+                            if type(fireproximityprompt) == "function" then fireproximityprompt(d) end
+                        end)
+                        hits += 1
+                    end
+                end
+            end
+        end
+    end
+
+    if MOON.status then
+        MOON.status.Text = "卸货/出售触发: " .. tostring(hits)
+    end
+    notify("已触发扫月亮卸货/出售: " .. tostring(hits))
+end
+
+local function closeMoonUI()
+    MOON.autoSweepDust = false
+    MOON.autoSellTank = false
+    if MOON.ui and MOON.ui.Parent then pcall(function() MOON.ui:Destroy() end) end
+    MOON.ui, MOON.main, MOON.status = nil, nil, nil
+end
+
+local function initMoonUI()
+    if MOON.ui and MOON.ui.Parent then return end
+
+    local g = Instance.new("ScreenGui")
+    g.Name = "MOQ_Moon_Dock"
+    g.ResetOnSpawn = false
+    g.IgnoreGuiInset = true
+    g.DisplayOrder = 999994
+    g.Parent = pg
+
+    local mn = Instance.new("Frame")
+    mn.Name = "MOQMoonFrame"
+    mn.Position = UDim2.new(0, 16, 0, 244)
+    mn.Size = UDim2.fromOffset(188, 42)
+    mn.BackgroundColor3 = Color3.fromRGB(20, 24, 42)
+    mn.BackgroundTransparency = 0.12
+    mn.BorderSizePixel = 0
+    mn.Active = true
+    mn.ClipsDescendants = true
+    mn.Parent = g
+
+    local cc = Instance.new("UICorner"); cc.CornerRadius = UDim.new(1, 0); cc.Parent = mn
+    local st = Instance.new("UIStroke"); st.Color = Color3.fromRGB(145, 195, 255); st.Thickness = 1.6; st.Parent = mn
+
+    local tg = Instance.new("TextButton")
+    tg.Size = UDim2.fromScale(1, 1); tg.BackgroundTransparency = 1
+    tg.Text = "扫月亮面板"; tg.TextColor3 = Color3.fromRGB(215, 236, 255); tg.TextSize = 14; tg.Font = Enum.Font.GothamBold; tg.Parent = mn
+
+    local hd = Instance.new("Frame")
+    hd.Size = UDim2.new(1, 0, 0, 28); hd.BackgroundColor3 = Color3.fromRGB(30, 38, 66); hd.Visible = false; hd.Parent = mn
+
+    local hl = Instance.new("TextLabel")
+    hl.BackgroundTransparency = 1; hl.Position = UDim2.fromOffset(8, 0); hl.Size = UDim2.new(1, -66, 1, 0)
+    hl.Text = "Sweep The Moon"; hl.TextColor3 = Color3.new(1, 1, 1); hl.TextSize = 12; hl.Font = Enum.Font.GothamBold; hl.TextXAlignment = Enum.TextXAlignment.Left; hl.Parent = hd
+
+    local col = Instance.new("TextButton")
+    col.Size = UDim2.fromOffset(36, 20); col.Position = UDim2.new(1, -60, 0, 4); col.BackgroundColor3 = Color3.fromRGB(65, 74, 98)
+    col.Text = "收起"; col.TextColor3 = Color3.new(1, 1, 1); col.TextSize = 10; col.Font = Enum.Font.GothamBold; col.Parent = hd
+
+    local cls = Instance.new("TextButton")
+    cls.Size = UDim2.fromOffset(20, 20); cls.Position = UDim2.new(1, -22, 0, 4); cls.BackgroundColor3 = Color3.fromRGB(150, 45, 45)
+    cls.Text = "×"; cls.TextColor3 = Color3.new(1, 1, 1); cls.TextSize = 11; cls.Font = Enum.Font.GothamBold; cls.Parent = hd
+
+    local body = Instance.new("Frame")
+    body.BackgroundTransparency = 1; body.Position = UDim2.fromOffset(6, 32); body.Size = UDim2.new(1, -12, 1, -38); body.Visible = false; body.Parent = mn
+
+    local status = Instance.new("TextLabel")
+    status.Size = UDim2.new(1, 0, 0, 22); status.BackgroundColor3 = Color3.fromRGB(36, 46, 78)
+    status.Text = "状态：就绪"; status.TextColor3 = Color3.fromRGB(195, 225, 255); status.TextSize = 10; status.Font = Enum.Font.GothamMedium; status.Parent = body
+    Instance.new("UICorner", status).CornerRadius = UDim.new(0, 6)
+    MOON.status = status
+
+    local capBox = Instance.new("TextBox")
+    capBox.Position = UDim2.fromOffset(0, 26); capBox.Size = UDim2.new(1, 0, 0, 22); capBox.BackgroundColor3 = Color3.fromRGB(32, 38, 56)
+    capBox.Text = tostring(MOON.bagCapacity); capBox.TextColor3 = Color3.new(1, 1, 1); capBox.TextSize = 11; capBox.Font = Enum.Font.GothamMedium; capBox.Parent = body
+    Instance.new("UICorner", capBox).CornerRadius = UDim.new(0, 6)
+    capBox.FocusLost:Connect(function()
+        local n = tonumber(capBox.Text)
+        if n then MOON.bagCapacity = math.clamp(math.floor(n), 1, 1e9); capBox.Text = tostring(MOON.bagCapacity) end
+    end)
+
+    local capBtn = Instance.new("TextButton")
+    capBtn.Position = UDim2.fromOffset(0, 54); capBtn.Size = UDim2.new(1, 0, 0, 26); capBtn.BackgroundColor3 = Color3.fromRGB(64, 118, 185)
+    capBtn.Text = "修改/试探背包容量"; capBtn.TextColor3 = Color3.new(1, 1, 1); capBtn.TextSize = 11; capBtn.Font = Enum.Font.GothamBold; capBtn.Parent = body
+    Instance.new("UICorner", capBtn).CornerRadius = UDim.new(0, 6)
+    capBtn.MouseButton1Click:Connect(applyMoonBagCapacity)
+
+    local sellBtn = Instance.new("TextButton")
+    sellBtn.Position = UDim2.fromOffset(0, 86); sellBtn.Size = UDim2.new(1, 0, 0, 26); sellBtn.BackgroundColor3 = Color3.fromRGB(58, 134, 108)
+    sellBtn.Text = "一键卸货/出售"; sellBtn.TextColor3 = Color3.new(1, 1, 1); sellBtn.TextSize = 11; sellBtn.Font = Enum.Font.GothamBold; sellBtn.Parent = body
+    Instance.new("UICorner", sellBtn).CornerRadius = UDim.new(0, 6)
+    sellBtn.MouseButton1Click:Connect(moonSellOrUnload)
+
+    local swBtn = Instance.new("TextButton")
+    swBtn.Position = UDim2.fromOffset(0, 118); swBtn.Size = UDim2.new(1, 0, 0, 24); swBtn.BackgroundColor3 = Color3.fromRGB(65, 65, 72)
+    swBtn.Text = "自动扫尘：关"; swBtn.TextColor3 = Color3.new(1, 1, 1); swBtn.TextSize = 10; swBtn.Font = Enum.Font.GothamBold; swBtn.Parent = body
+    Instance.new("UICorner", swBtn).CornerRadius = UDim.new(0, 6)
+    swBtn.MouseButton1Click:Connect(function()
+        MOON.autoSweepDust = not MOON.autoSweepDust
+        swBtn.Text = MOON.autoSweepDust and "自动扫尘：开" or "自动扫尘：关"
+        swBtn.BackgroundColor3 = MOON.autoSweepDust and Color3.fromRGB(40, 125, 80) or Color3.fromRGB(65, 65, 72)
+    end)
+
+    local asBtn = Instance.new("TextButton")
+    asBtn.Position = UDim2.fromOffset(0, 146); asBtn.Size = UDim2.new(1, 0, 0, 24); asBtn.BackgroundColor3 = Color3.fromRGB(65, 65, 72)
+    asBtn.Text = "自动卸货：关"; asBtn.TextColor3 = Color3.new(1, 1, 1); asBtn.TextSize = 10; asBtn.Font = Enum.Font.GothamBold; asBtn.Parent = body
+    Instance.new("UICorner", asBtn).CornerRadius = UDim.new(0, 6)
+    asBtn.MouseButton1Click:Connect(function()
+        MOON.autoSellTank = not MOON.autoSellTank
+        asBtn.Text = MOON.autoSellTank and "自动卸货：开" or "自动卸货：关"
+        asBtn.BackgroundColor3 = MOON.autoSellTank and Color3.fromRGB(40, 125, 80) or Color3.fromRGB(65, 65, 72)
+    end)
+
+    local expanded = false
+    local function setExp(v)
+        expanded = v; tg.Visible = not v; hd.Visible = v; body.Visible = v
+        TweenService:Create(mn, TweenInfo.new(0.2), { Size = v and UDim2.fromOffset(204, 212) or UDim2.fromOffset(188, 42) }):Play()
+        TweenService:Create(cc, TweenInfo.new(0.2), { CornerRadius = v and UDim.new(0, 14) or UDim.new(1, 0) }):Play()
+    end
+
+    tg.MouseButton1Click:Connect(function() if not S.closed then setExp(true) end end)
+    col.MouseButton1Click:Connect(function() setExp(false) end)
+    cls.MouseButton1Click:Connect(function()
+        MOON.enabled = false
+        closeMoonUI()
+    end)
+
+    MOON.ui, MOON.main = g, mn
+    setExp(false)
+end
+
 -- 主界面
 local uiOk, uiErr = pcall(function()
     local sg = Instance.new("ScreenGui")
@@ -1847,7 +2142,7 @@ local uiOk, uiErr = pcall(function()
     local tabs = {
         {"用户信息", "userinfo"}, {"本地玩家", "local"}, {"通用", "general"}, {"旋转与范围", "rotate"},
         {"玩家飞行", "pfly"}, {"传送与甩飞", "tele"}, {"全服黑洞", "bh"}, {"自动发言", "chat"},
-        {"透视", "esp"}, {"时间与自瞄", "misc"}, {"森林99个夜晚", "f99"}, {"面包店(手动)", "bakery"},
+        {"透视", "esp"}, {"时间与自瞄", "misc"}, {"森林99个夜晚", "f99"}, {"面包店(手动)", "bakery"}, {"扫月亮", "moon"},
     }
     local pages, tbs = {}, {}
 
@@ -2147,6 +2442,45 @@ local uiOk, uiErr = pcall(function()
         end)
     end
 
+    -- 13 扫月亮专属
+    do
+        local p = pages["moon"]
+        lab(p, "自定义背包/储罐容量 (试探)", 4)
+        local mi = inp(p, MOON.bagCapacity, 22)
+        mi.FocusLost:Connect(function()
+            local n = tonumber(mi.Text)
+            if n then MOON.bagCapacity = math.clamp(math.floor(n), 1, 1e9); mi.Text = tostring(MOON.bagCapacity) end
+        end)
+        local bcap = btn(p, "修改/试探背包容量", 50, Color3.fromRGB(64, 118, 185))
+        local bsell = btn(p, "一键卸货/出售", 76, Color3.fromRGB(58, 134, 108))
+        local bsw = btn(p, "自动扫尘：关", 102, Color3.fromRGB(65, 65, 72))
+        local bas = btn(p, "自动卸货：关", 128, Color3.fromRGB(65, 65, 72))
+        local bopen = btn(p, "打开/关闭扫月亮悬浮窗", 154, Color3.fromRGB(48, 72, 138))
+
+        bcap.MouseButton1Click:Connect(applyMoonBagCapacity)
+        bsell.MouseButton1Click:Connect(moonSellOrUnload)
+        bsw.MouseButton1Click:Connect(function()
+            MOON.autoSweepDust = not MOON.autoSweepDust
+            bsw.Text = MOON.autoSweepDust and "自动扫尘：开" or "自动扫尘：关"
+            bsw.BackgroundColor3 = MOON.autoSweepDust and Color3.fromRGB(40, 125, 80) or Color3.fromRGB(65, 65, 72)
+        end)
+        bas.MouseButton1Click:Connect(function()
+            MOON.autoSellTank = not MOON.autoSellTank
+            bas.Text = MOON.autoSellTank and "自动卸货：开" or "自动卸货：关"
+            bas.BackgroundColor3 = MOON.autoSellTank and Color3.fromRGB(40, 125, 80) or Color3.fromRGB(65, 65, 72)
+        end)
+        bopen.MouseButton1Click:Connect(function()
+            if MOON.ui and MOON.ui.Parent then
+                closeMoonUI()
+                notify("已关闭扫月亮悬浮窗")
+            else
+                MOON.enabled = true
+                initMoonUI()
+                notify("已打开扫月亮悬浮窗")
+            end
+        end)
+    end
+
     selTab("userinfo")
 
     local exd = false
@@ -2183,6 +2517,7 @@ local uiOk, uiErr = pcall(function()
     sn.MouseButton1Click:Connect(function()
         S.moqStarted, S.driving, S.autoChat, S.bhOn = false, false, false, false
         BBAK.autoCollectCash = false
+        MOON.autoSweepDust, MOON.autoSellTank = false, false
         stopPlayerFly(); stopTeleportFly(); restoreBlackHole(); clearKeys(); clearHeldBtns()
         updateBanner()
         notify("MOQ 已停止")
@@ -2234,7 +2569,7 @@ local uiOk, uiErr = pcall(function()
     local function closeScript()
         if S.closed then return end
         S.closed, S.driving = true, false
-        stopPlayerFly(); stopTeleportFly(); restoreBlackHole(); clearKeys(); clearHeldBtns(); clearAllESP(); close99NightsUI(); closeBakeryUI()
+        stopPlayerFly(); stopTeleportFly(); restoreBlackHole(); clearKeys(); clearHeldBtns(); clearAllESP(); close99NightsUI(); closeBakeryUI(); closeMoonUI()
         if _G.MOQ_CloseNDS then pcall(_G.MOQ_CloseNDS) end
         for _, c in ipairs(CN) do pcall(function() c:Disconnect() end) end
         for _, c in ipairs(dcs) do pcall(function() c:Disconnect() end) end
@@ -2270,7 +2605,7 @@ end
 
 _G.MOQ_KillAll = function(reason)
     S.verified, S.moqStarted, S.driving, S.closed = false, false, false, true
-    stopPlayerFly(); stopTeleportFly(); restoreBlackHole(); clearKeys(); clearHeldBtns(); clearAllESP(); close99NightsUI(); closeBakeryUI()
+    stopPlayerFly(); stopTeleportFly(); restoreBlackHole(); clearKeys(); clearHeldBtns(); clearAllESP(); close99NightsUI(); closeBakeryUI(); closeMoonUI()
     if _G.MOQ_CloseNDS then pcall(_G.MOQ_CloseNDS) end
     for _, c in ipairs(CN) do pcall(function() c:Disconnect() end) end
     table.clear(CN)
@@ -2278,6 +2613,7 @@ _G.MOQ_KillAll = function(reason)
     local g2 = pg:FindFirstChild("MOQ_NDS_Dock"); if g2 then g2:Destroy() end
     local g3 = pg:FindFirstChild("MOQ_99Nights_Dock"); if g3 then g3:Destroy() end
     local g4 = pg:FindFirstChild("MOQ_Bakery_Dock"); if g4 then g4:Destroy() end
+    local g5 = pg:FindFirstChild("MOQ_Moon_Dock"); if g5 then g5:Destroy() end
     showGlassError("SU数据库校验失败", "真实UID / MOQ值校验未通过，已强制关闭", reason)
 end
 
@@ -2287,6 +2623,12 @@ _G.MOQ_OnStartChanged = function(started)
         if F99.main then F99.main.Visible = true end
     elseif F99.main then
         F99.main.Visible = false
+    end
+    if started and MOON.enabled and isSweepMoonPlace() then
+        initMoonUI()
+        if MOON.main then MOON.main.Visible = true end
+    elseif MOON.main then
+        MOON.main.Visible = false
     end
     if BBAK.main then
         BBAK.main.Visible = (started and BBAK.manualEnabled)
@@ -2322,6 +2664,16 @@ local okLoop, loopErr = pcall(function()
         if BBAK.autoCollectCash and now - BBAK.lastCollect >= 1.2 then
             BBAK.lastCollect = now
             collectBakeryCash(8)
+        end
+
+        if MOON.autoSweepDust and now - MOON.lastSweep >= 0.45 then
+            MOON.lastSweep = now
+            moonSweepOnce(10)
+        end
+
+        if MOON.autoSellTank and now - MOON.lastSell >= 3.0 then
+            MOON.lastSell = now
+            moonSellOrUnload()
         end
 
         if S.esp1 or S.esp2 then
