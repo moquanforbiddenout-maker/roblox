@@ -1,5 +1,6 @@
 -- ============================================================
--- MOQ 全功能全服同步版（逻辑/性能/状态修复版）
+-- MOQ 全功能全服同步版（完整修复 + 森林99天专属召唤版）
+-- 保留原 SUPA_URL / SUPA_KEY / 校验逻辑 / 主面板 / 全部现有功能
 -- ============================================================
 
 local Players = game:GetService("Players")
@@ -16,13 +17,13 @@ local HttpService = game:GetService("HttpService")
 local plr = Players.LocalPlayer
 local pg = plr:WaitForChild("PlayerGui")
 
--- Supabase 配置
+-- Supabase 配置（保持原样不改）
 local SUPA_URL = "https://pzaztfmnmxyjaofjixnf.supabase.co"
 local SUPA_KEY = "sb_publishable_XfmWX_bdRp7UDjhmO9ZTbA_psOChCcQ"
 local SUPA_TABLES = { "users", "moq", "whitelist", "profiles" }
 local SUPA_UID_COLS = { "uid", "user_id", "id" }
 
-for _, n in ipairs({"MOQDock","MOQ_NDS_Dock","MOQCloseConfirm","MOQ_GlassError","MOQFloat"}) do
+for _, n in ipairs({"MOQDock","MOQ_NDS_Dock","MOQ_99Nights_Dock","MOQCloseConfirm","MOQ_GlassError","MOQFloat"}) do
     local o = pg:FindFirstChild(n)
     if o then o:Destroy() end
 end
@@ -254,7 +255,7 @@ local CN = {}
 local HB = {}
 local CSRef = nil
 local PF_CONN, TC_CONN
-local stopTeleportFly -- 前向声明
+local stopTeleportFly
 
 local playerModule, controls
 pcall(function()
@@ -497,7 +498,6 @@ local function restoreCharStyle()
     table.clear(S.pfSaved)
 end
 
--- 玩家飞行（单 Heartbeat 循环）
 local function stopPlayerFly()
     if not S.playerFly then return end
     S.playerFly = false
@@ -596,7 +596,6 @@ local function togglePlayerFly()
     end
 end
 
--- 传送飞行（单 Heartbeat 循环）
 local function getTelePart()
     local vr = getVehicle()
     if vr and S.ufoCompat then return vr end
@@ -1058,7 +1057,6 @@ local function toggleBlackHole()
     end
 end
 
--- 飞碟按钮/清扫/驱动
 local function btnText(b)
     local ps = { b.Name or "", b.Text or "" }
     for _, d in ipairs(b:GetDescendants()) do
@@ -1073,7 +1071,7 @@ end
 local function isOwnUI(d)
     local p = d
     while p do
-        if p.Name == "MOQDock" or p.Name == "MOQ_NDS_Dock" or p.Name == "MOQCloseConfirm" then
+        if p.Name == "MOQDock" or p.Name == "MOQ_NDS_Dock" or p.Name == "MOQ_99Nights_Dock" or p.Name == "MOQCloseConfirm" then
             return true
         end
         p = p.Parent
@@ -1313,50 +1311,299 @@ local function checkAvoid()
     return S.rayAvoidSteer, S.rayAvoidThrottleScale
 end
 
--- 主界面（省略与原版一致的控件创建细节，保留全部功能并修正拖拽与关闭清理）
+-- ============================================================
+-- 在森林生存99天（99 Nights in the Forest）专属召唤模块
+-- ============================================================
+local F99 = {
+    ui = nil,
+    main = nil,
+    enabled = true,
+    spawnCount = 1,
+    autoPullDrops = false,
+    lastPull = 0,
+    lastScan = 0,
+    cachedRemotes = {},
+    status = nil,
+}
+
+local F99_ITEMS = {
+    wood = { label = "召唤木头", keywords = { "log", "wood", "plank", "timber", "branch", "木头", "木材", "木板" } },
+    carrot = { label = "召唤胡萝卜", keywords = { "carrot", "veggie", "food", "crop", "胡萝卜", "萝卜" } },
+    gun = { label = "召唤枪", keywords = { "gun", "rifle", "pistol", "shotgun", "revolver", "weapon", "枪", "步枪", "手枪", "霰弹" } },
+    ammo = { label = "召唤子弹", keywords = { "ammo", "bullet", "shell", "mag", "cartridge", "子弹", "弹药", "弹匣" } },
+}
+
+local function f99MatchName(name, keywords)
+    local low = tostring(name or ""):lower()
+    for _, kw in ipairs(keywords) do
+        if low:find(tostring(kw):lower(), 1, true) then
+            return true
+        end
+    end
+    return false
+end
+
+local function f99ScanRemotes(force)
+    local now = os.clock()
+    if not force and now - F99.lastScan < 4 and #F99.cachedRemotes > 0 then
+        return F99.cachedRemotes
+    end
+    F99.lastScan = now
+    local list = {}
+    for _, root in ipairs({ ReplicatedStorage, workspace }) do
+        pcall(function()
+            for _, d in ipairs(root:GetDescendants()) do
+                if d:IsA("RemoteEvent") or d:IsA("RemoteFunction") then
+                    local n = d.Name:lower()
+                    if n:find("spawn") or n:find("summon") or n:find("give") or n:find("item")
+                        or n:find("craft") or n:find("drop") or n:find("buy") or n:find("equip")
+                        or n:find("wood") or n:find("carrot") or n:find("gun") or n:find("ammo") then
+                        table.insert(list, d)
+                    end
+                end
+            end
+        end)
+    end
+    F99.cachedRemotes = list
+    return list
+end
+
+local function f99TryRemoteSummon(key, keywords, count)
+    local remotes = f99ScanRemotes(false)
+    local root = getRoot()
+    local cf = root and root.CFrame or CFrame.new()
+    local hitCount = 0
+
+    for _, rem in ipairs(remotes) do
+        local matched = f99MatchName(rem.Name, keywords)
+        if matched or rem.Name:lower():find("spawn") or rem.Name:lower():find("summon") or rem.Name:lower():find("give") then
+            local payloads = matched and {
+                { key, count },
+                { keywords[1], count },
+                { Item = key, Count = count, CFrame = cf },
+                key,
+            } or {
+                { key, count },
+                { keywords[1], count },
+            }
+            for _, arg in ipairs(payloads) do
+                local ok = pcall(function()
+                    if rem:IsA("RemoteEvent") then
+                        if type(arg) == "table" and #arg == 2 and type(arg[1]) == "string" then
+                            rem:FireServer(arg[1], arg[2])
+                        else
+                            rem:FireServer(arg)
+                        end
+                    elseif rem:IsA("RemoteFunction") then
+                        if type(arg) == "table" and #arg == 2 and type(arg[1]) == "string" then
+                            rem:InvokeServer(arg[1], arg[2])
+                        else
+                            rem:InvokeServer(arg)
+                        end
+                    end
+                end)
+                if ok and matched then
+                    hitCount += 1
+                    break
+                end
+            end
+        end
+    end
+    return hitCount
+end
+
+local function f99PullMatchingDrops(keywords, maxTake)
+    local root = getRoot()
+    if not root then return 0 end
+    local pulled = 0
+    local limit = math.max(1, maxTake or 3)
+    local char = getChar()
+
+    for _, d in ipairs(workspace:GetDescendants()) do
+        if pulled >= limit then break end
+        if (d:IsA("BasePart") or d:IsA("Model")) and f99MatchName(d.Name, keywords) then
+            if not char or not d:IsDescendantOf(char) then
+                local targetPart = d:IsA("Model") and (d.PrimaryPart or d:FindFirstChildWhichIsA("BasePart")) or d
+                if targetPart and targetPart:IsA("BasePart") and not targetPart.Anchored then
+                    local ok = pcall(function()
+                        if targetPart:CanSetNetworkOwnership() then targetPart:SetNetworkOwner(plr) end
+                        local dest = root.CFrame * CFrame.new(math.random(-3, 3), 2, -math.random(2, 5))
+                        if d:IsA("Model") then d:PivotTo(dest) else targetPart.CFrame = dest end
+                    end)
+                    if ok then pulled += 1 end
+                end
+            end
+        end
+    end
+    return pulled
+end
+
+local function summon99Item(itemKey)
+    if S.closed or not S.moqStarted then
+        notify("请先启动 MOQ")
+        return
+    end
+    local cfgItem = F99_ITEMS[itemKey]
+    if not cfgItem then return end
+
+    local count = math.clamp(tonumber(F99.spawnCount) or 1, 1, 50)
+    local remoteHits = f99TryRemoteSummon(itemKey, cfgItem.keywords, count)
+    local pulled = f99PullMatchingDrops(cfgItem.keywords, count)
+
+    if F99.status then
+        F99.status.Text = string.format("%s: 接口%d / 拉取%d", cfgItem.label, remoteHits, pulled)
+    end
+    if remoteHits > 0 or pulled > 0 then
+        notify(string.format("已尝试%s x%d（接口%d/拉取%d）", cfgItem.label, count, remoteHits, pulled))
+    else
+        notify(cfgItem.label .. "：当前服未检出可刷取接口或掉落物")
+    end
+end
+
+local function is99NightsPlace()
+    local ok, res = pcall(function()
+        local nm = tostring(game.Name or ""):lower()
+        return game.PlaceId == 79546208627805
+            or nm:find("99 nights")
+            or nm:find("forest")
+            or nm:find("森林生存99天")
+    end)
+    return ok and res or false
+end
+
+local function init99NightsUI()
+    if F99.ui and F99.ui.Parent then return end
+
+    local g = Instance.new("ScreenGui")
+    g.Name = "MOQ_99Nights_Dock"
+    g.ResetOnSpawn = false
+    g.IgnoreGuiInset = true
+    g.DisplayOrder = 999996
+    g.Parent = pg
+
+    local mn = Instance.new("Frame")
+    mn.Name = "MOQ99Frame"
+    mn.Position = UDim2.new(0, 16, 0, 140)
+    mn.Size = UDim2.fromOffset(176, 42)
+    mn.BackgroundColor3 = Color3.fromRGB(14, 24, 18)
+    mn.BackgroundTransparency = 0.12
+    mn.BorderSizePixel = 0
+    mn.Active = true
+    mn.ClipsDescendants = true
+    mn.Parent = g
+
+    local cc = Instance.new("UICorner"); cc.CornerRadius = UDim.new(1, 0); cc.Parent = mn
+    local st = Instance.new("UIStroke"); st.Color = Color3.fromRGB(90, 220, 140); st.Thickness = 1.6; st.Parent = mn
+
+    local tg = Instance.new("TextButton")
+    tg.Size = UDim2.fromScale(1, 1); tg.BackgroundTransparency = 1
+    tg.Text = "森林99天召唤"; tg.TextColor3 = Color3.fromRGB(210, 255, 225); tg.TextSize = 14; tg.Font = Enum.Font.GothamBold; tg.Parent = mn
+
+    local hd = Instance.new("Frame")
+    hd.Size = UDim2.new(1, 0, 0, 28); hd.BackgroundColor3 = Color3.fromRGB(20, 36, 26); hd.Visible = false; hd.Parent = mn
+
+    local hl = Instance.new("TextLabel")
+    hl.BackgroundTransparency = 1; hl.Position = UDim2.fromOffset(8, 0); hl.Size = UDim2.new(1, -66, 1, 0)
+    hl.Text = "森林99天专属"; hl.TextColor3 = Color3.new(1, 1, 1); hl.TextSize = 12; hl.Font = Enum.Font.GothamBold; hl.TextXAlignment = Enum.TextXAlignment.Left; hl.Parent = hd
+
+    local col = Instance.new("TextButton")
+    col.Size = UDim2.fromOffset(36, 20); col.Position = UDim2.new(1, -60, 0, 4); col.BackgroundColor3 = Color3.fromRGB(60, 75, 65)
+    col.Text = "收起"; col.TextColor3 = Color3.new(1, 1, 1); col.TextSize = 10; col.Font = Enum.Font.GothamBold; col.Parent = hd
+
+    local cls = Instance.new("TextButton")
+    cls.Size = UDim2.fromOffset(20, 20); cls.Position = UDim2.new(1, -22, 0, 4); cls.BackgroundColor3 = Color3.fromRGB(150, 45, 45)
+    cls.Text = "×"; cls.TextColor3 = Color3.new(1, 1, 1); cls.TextSize = 11; cls.Font = Enum.Font.GothamBold; cls.Parent = hd
+
+    local body = Instance.new("Frame")
+    body.BackgroundTransparency = 1; body.Position = UDim2.fromOffset(6, 32); body.Size = UDim2.new(1, -12, 1, -38); body.Visible = false; body.Parent = mn
+
+    local status = Instance.new("TextLabel")
+    status.Size = UDim2.new(1, 0, 0, 22); status.BackgroundColor3 = Color3.fromRGB(24, 42, 31)
+    status.Text = "状态：就绪"; status.TextColor3 = Color3.fromRGB(170, 245, 195); status.TextSize = 10; status.Font = Enum.Font.GothamMedium; status.Parent = body
+    Instance.new("UICorner", status).CornerRadius = UDim.new(0, 6)
+    F99.status = status
+
+    local cntBox = Instance.new("TextBox")
+    cntBox.Position = UDim2.fromOffset(0, 26); cntBox.Size = UDim2.new(1, 0, 0, 22); cntBox.BackgroundColor3 = Color3.fromRGB(32, 46, 38)
+    cntBox.Text = tostring(F99.spawnCount); cntBox.TextColor3 = Color3.new(1, 1, 1); cntBox.TextSize = 11; cntBox.Font = Enum.Font.GothamMedium; cntBox.Parent = body
+    Instance.new("UICorner", cntBox).CornerRadius = UDim.new(0, 6)
+    cntBox.FocusLost:Connect(function()
+        local n = tonumber(cntBox.Text)
+        if n then F99.spawnCount = math.clamp(math.floor(n), 1, 50); cntBox.Text = tostring(F99.spawnCount) end
+    end)
+
+    local function mkAction(text, y, color, key)
+        local b = Instance.new("TextButton")
+        b.Position = UDim2.fromOffset(0, y); b.Size = UDim2.new(1, 0, 0, 26); b.BackgroundColor3 = color
+        b.Text = text; b.TextColor3 = Color3.new(1, 1, 1); b.TextSize = 11; b.Font = Enum.Font.GothamBold; b.Parent = body
+        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+        b.MouseButton1Click:Connect(function() summon99Item(key) end)
+    end
+
+    mkAction("召唤木头", 54, Color3.fromRGB(92, 68, 42), "wood")
+    mkAction("召唤胡萝卜", 84, Color3.fromRGB(165, 92, 32), "carrot")
+    mkAction("召唤枪", 114, Color3.fromRGB(58, 86, 128), "gun")
+    mkAction("召唤子弹", 144, Color3.fromRGB(72, 92, 62), "ammo")
+
+    local pullBtn = Instance.new("TextButton")
+    pullBtn.Position = UDim2.fromOffset(0, 174); pullBtn.Size = UDim2.new(1, 0, 0, 24); pullBtn.BackgroundColor3 = Color3.fromRGB(55, 65, 60)
+    pullBtn.Text = "自动拉取掉落物：关"; pullBtn.TextColor3 = Color3.new(1, 1, 1); pullBtn.TextSize = 10; pullBtn.Font = Enum.Font.GothamBold; pullBtn.Parent = body
+    Instance.new("UICorner", pullBtn).CornerRadius = UDim.new(0, 6)
+    pullBtn.MouseButton1Click:Connect(function()
+        F99.autoPullDrops = not F99.autoPullDrops
+        pullBtn.Text = F99.autoPullDrops and "自动拉取掉落物：开" or "自动拉取掉落物：关"
+        pullBtn.BackgroundColor3 = F99.autoPullDrops and Color3.fromRGB(40, 125, 80) or Color3.fromRGB(55, 65, 60)
+    end)
+
+    local expanded = false
+    local function setExp(v)
+        expanded = v; tg.Visible = not v; hd.Visible = v; body.Visible = v
+        TweenService:Create(mn, TweenInfo.new(0.2), { Size = v and UDim2.fromOffset(204, 240) or UDim2.fromOffset(176, 42) }):Play()
+        TweenService:Create(cc, TweenInfo.new(0.2), { CornerRadius = v and UDim.new(0, 14) or UDim.new(1, 0) }):Play()
+    end
+
+    tg.MouseButton1Click:Connect(function() if not S.closed then setExp(true) end end)
+    col.MouseButton1Click:Connect(function() setExp(false) end)
+    cls.MouseButton1Click:Connect(function()
+        F99.enabled = false
+        if g and g.Parent then g:Destroy() end
+        F99.ui = nil
+    end)
+
+    F99.ui, F99.main = g, mn
+    setExp(false)
+end
+
+local function close99NightsUI()
+    F99.autoPullDrops = false
+    if F99.ui and F99.ui.Parent then pcall(function() F99.ui:Destroy() end) end
+    F99.ui, F99.main = nil, nil
+end
+
+-- 主界面
 local uiOk, uiErr = pcall(function()
     local sg = Instance.new("ScreenGui")
-    sg.Name = "MOQDock"
-    sg.ResetOnSpawn = false
-    sg.IgnoreGuiInset = true
-    sg.DisplayOrder = 999999
-    sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-    sg.Parent = pg
+    sg.Name = "MOQDock"; sg.ResetOnSpawn = false; sg.IgnoreGuiInset = true; sg.DisplayOrder = 999999; sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling; sg.Parent = pg
 
     local mf = Instance.new("Frame")
-    mf.Name = "MOQFrame"
-    mf.AnchorPoint = Vector2.new(0.5, 0)
-    mf.Position = UDim2.new(0.5, 0, 0, 60)
-    mf.Size = UDim2.fromOffset(120, 44)
-    mf.BackgroundColor3 = Color3.fromRGB(12, 14, 20)
-    mf.BackgroundTransparency = 0.12
-    mf.BorderSizePixel = 0
-    mf.Active = true
-    mf.ClipsDescendants = true
-    mf.Parent = sg
+    mf.Name = "MOQFrame"; mf.AnchorPoint = Vector2.new(0.5, 0); mf.Position = UDim2.new(0.5, 0, 0, 60); mf.Size = UDim2.fromOffset(120, 44)
+    mf.BackgroundColor3 = Color3.fromRGB(12, 14, 20); mf.BackgroundTransparency = 0.12; mf.BorderSizePixel = 0; mf.Active = true; mf.ClipsDescendants = true; mf.Parent = sg
 
     local cr = Instance.new("UICorner"); cr.CornerRadius = UDim.new(1, 0); cr.Parent = mf
     local sr = Instance.new("UIStroke"); sr.Color = Color3.fromRGB(210, 220, 255); sr.Transparency = 0.5; sr.Thickness = 1.8; sr.Parent = mf
 
     local tb = Instance.new("TextButton")
-    tb.Size = UDim2.fromScale(1, 1); tb.BackgroundTransparency = 1; tb.BorderSizePixel = 0
-    tb.Text = "MOQ"; tb.TextColor3 = Color3.new(1, 1, 1); tb.TextSize = 20; tb.Font = Enum.Font.GothamBold
-    tb.AutoButtonColor = false; tb.Active = true; tb.Parent = mf
+    tb.Size = UDim2.fromScale(1, 1); tb.BackgroundTransparency = 1; tb.BorderSizePixel = 0; tb.Text = "MOQ"; tb.TextColor3 = Color3.new(1, 1, 1); tb.TextSize = 20; tb.Font = Enum.Font.GothamBold; tb.AutoButtonColor = false; tb.Active = true; tb.Parent = mf
 
     local hd = Instance.new("Frame")
-    hd.BackgroundColor3 = Color3.fromRGB(18, 20, 28); hd.BackgroundTransparency = 0.2
-    hd.Size = UDim2.new(1, 0, 0, 30); hd.Visible = false; hd.Active = true; hd.Parent = mf
+    hd.BackgroundColor3 = Color3.fromRGB(18, 20, 28); hd.BackgroundTransparency = 0.2; hd.Size = UDim2.new(1, 0, 0, 30); hd.Visible = false; hd.Active = true; hd.Parent = mf
 
     local hl = Instance.new("TextLabel")
-    hl.BackgroundTransparency = 1; hl.Size = UDim2.new(1, -110, 1, 0); hl.Position = UDim2.fromOffset(10, 0)
-    hl.Text = "MOQ 控制面板"; hl.TextColor3 = Color3.new(1, 1, 1); hl.TextSize = 12; hl.Font = Enum.Font.GothamBold
-    hl.TextXAlignment = Enum.TextXAlignment.Left; hl.Active = true; hl.Parent = hd
+    hl.BackgroundTransparency = 1; hl.Size = UDim2.new(1, -110, 1, 0); hl.Position = UDim2.fromOffset(10, 0); hl.Text = "MOQ 控制面板"; hl.TextColor3 = Color3.new(1, 1, 1); hl.TextSize = 12; hl.Font = Enum.Font.GothamBold; hl.TextXAlignment = Enum.TextXAlignment.Left; hl.Active = true; hl.Parent = hd
 
     local function topBtn(text, x, w, color)
         local b = Instance.new("TextButton")
-        b.Size = UDim2.fromOffset(w, 22); b.Position = UDim2.fromOffset(x, 4)
-        b.BackgroundColor3 = color; b.BorderSizePixel = 0; b.Text = text; b.TextColor3 = Color3.new(1, 1, 1)
-        b.TextSize = 11; b.Font = Enum.Font.GothamBold; b.AutoButtonColor = false; b.Parent = hd
+        b.Size = UDim2.fromOffset(w, 22); b.Position = UDim2.fromOffset(x, 4); b.BackgroundColor3 = color; b.BorderSizePixel = 0; b.Text = text; b.TextColor3 = Color3.new(1, 1, 1); b.TextSize = 11; b.Font = Enum.Font.GothamBold; b.AutoButtonColor = false; b.Parent = hd
         local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 6); c.Parent = b
         return b
     end
@@ -1365,73 +1612,55 @@ local uiOk, uiErr = pcall(function()
     local clsTop = topBtn("×", 428, 24, Color3.fromRGB(150, 45, 45))
 
     local bn = Instance.new("Frame")
-    bn.BackgroundColor3 = Color3.fromRGB(24, 32, 44); bn.BackgroundTransparency = 0.15; bn.BorderSizePixel = 0
-    bn.Size = UDim2.new(1, -10, 0, 32); bn.Position = UDim2.fromOffset(5, 32); bn.Visible = false; bn.Parent = mf
+    bn.BackgroundColor3 = Color3.fromRGB(24, 32, 44); bn.BackgroundTransparency = 0.15; bn.BorderSizePixel = 0; bn.Size = UDim2.new(1, -10, 0, 32); bn.Position = UDim2.fromOffset(5, 32); bn.Visible = false; bn.Parent = mf
     local bnc = Instance.new("UICorner"); bnc.CornerRadius = UDim.new(0, 8); bnc.Parent = bn
 
     local bnl = Instance.new("TextLabel")
-    bnl.BackgroundTransparency = 1; bnl.Size = UDim2.new(1, -110, 1, 0); bnl.Position = UDim2.fromOffset(8, 0)
-    bnl.Text = "公告：是否启动MOQ？"; bnl.TextColor3 = Color3.fromRGB(220, 240, 255); bnl.TextSize = 11
-    bnl.Font = Enum.Font.GothamBold; bnl.TextXAlignment = Enum.TextXAlignment.Left; bnl.Parent = bn
+    bnl.BackgroundTransparency = 1; bnl.Size = UDim2.new(1, -110, 1, 0); bnl.Position = UDim2.fromOffset(8, 0); bnl.Text = "公告：是否启动MOQ？"; bnl.TextColor3 = Color3.fromRGB(220, 240, 255); bnl.TextSize = 11; bnl.Font = Enum.Font.GothamBold; bnl.TextXAlignment = Enum.TextXAlignment.Left; bnl.Parent = bn
 
     local sy = Instance.new("TextButton")
-    sy.Size = UDim2.fromOffset(48, 22); sy.Position = UDim2.new(1, -104, 0, 5)
-    sy.BackgroundColor3 = Color3.fromRGB(40, 135, 85); sy.BorderSizePixel = 0; sy.Text = "启动"
-    sy.TextColor3 = Color3.new(1, 1, 1); sy.TextSize = 11; sy.Font = Enum.Font.GothamBold; sy.AutoButtonColor = false; sy.Parent = bn
+    sy.Size = UDim2.fromOffset(48, 22); sy.Position = UDim2.new(1, -104, 0, 5); sy.BackgroundColor3 = Color3.fromRGB(40, 135, 85); sy.BorderSizePixel = 0; sy.Text = "启动"; sy.TextColor3 = Color3.new(1, 1, 1); sy.TextSize = 11; sy.Font = Enum.Font.GothamBold; sy.AutoButtonColor = false; sy.Parent = bn
     local syc = Instance.new("UICorner"); syc.CornerRadius = UDim.new(0, 6); syc.Parent = sy
 
     local sn = Instance.new("TextButton")
-    sn.Size = UDim2.fromOffset(48, 22); sn.Position = UDim2.new(1, -52, 0, 5)
-    sn.BackgroundColor3 = Color3.fromRGB(130, 45, 45); sn.BorderSizePixel = 0; sn.Text = "停止"
-    sn.TextColor3 = Color3.new(1, 1, 1); sn.TextSize = 11; sn.Font = Enum.Font.GothamBold; sn.AutoButtonColor = false; sn.Parent = bn
+    sn.Size = UDim2.fromOffset(48, 22); sn.Position = UDim2.new(1, -52, 0, 5); sn.BackgroundColor3 = Color3.fromRGB(130, 45, 45); sn.BorderSizePixel = 0; sn.Text = "停止"; sn.TextColor3 = Color3.new(1, 1, 1); sn.TextSize = 11; sn.Font = Enum.Font.GothamBold; sn.AutoButtonColor = false; sn.Parent = bn
     local snc = Instance.new("UICorner"); snc.CornerRadius = UDim.new(0, 6); snc.Parent = sn
 
     local bd = Instance.new("Frame")
     bd.BackgroundTransparency = 1; bd.Size = UDim2.new(1, -10, 1, -70); bd.Position = UDim2.fromOffset(5, 68); bd.Visible = false; bd.Parent = mf
 
     local sb = Instance.new("ScrollingFrame")
-    sb.BackgroundColor3 = Color3.fromRGB(16, 18, 25); sb.BackgroundTransparency = 0.25; sb.BorderSizePixel = 0
-    sb.Size = UDim2.new(0, 96, 1, 0); sb.CanvasSize = UDim2.new(0, 0, 0, 0); sb.AutomaticCanvasSize = Enum.AutomaticSize.Y
-    sb.ScrollBarThickness = 2; sb.Parent = bd
+    sb.BackgroundColor3 = Color3.fromRGB(16, 18, 25); sb.BackgroundTransparency = 0.25; sb.BorderSizePixel = 0; sb.Size = UDim2.new(0, 96, 1, 0); sb.CanvasSize = UDim2.new(0, 0, 0, 0); sb.AutomaticCanvasSize = Enum.AutomaticSize.Y; sb.ScrollBarThickness = 2; sb.Parent = bd
     local sbc = Instance.new("UICorner"); sbc.CornerRadius = UDim.new(0, 10); sbc.Parent = sb
 
     local ph = Instance.new("Frame")
-    ph.BackgroundColor3 = Color3.fromRGB(16, 18, 25); ph.BackgroundTransparency = 0.25; ph.BorderSizePixel = 0
-    ph.Size = UDim2.new(1, -102, 1, 0); ph.Position = UDim2.fromOffset(102, 0); ph.ClipsDescendants = true; ph.Parent = bd
+    ph.BackgroundColor3 = Color3.fromRGB(16, 18, 25); ph.BackgroundTransparency = 0.25; ph.BorderSizePixel = 0; ph.Size = UDim2.new(1, -102, 1, 0); ph.Position = UDim2.fromOffset(102, 0); ph.ClipsDescendants = true; ph.Parent = bd
     local phc = Instance.new("UICorner"); phc.CornerRadius = UDim.new(0, 10); phc.Parent = ph
 
     local tabs = {
         {"用户信息", "userinfo"}, {"本地玩家", "local"}, {"通用", "general"}, {"旋转与范围", "rotate"},
         {"玩家飞行", "pfly"}, {"传送与甩飞", "tele"}, {"全服黑洞", "bh"}, {"自动发言", "chat"},
-        {"透视", "esp"}, {"时间与自瞄", "misc"},
+        {"透视", "esp"}, {"时间与自瞄", "misc"}, {"森林99天", "f99"},
     }
     local pages, tbs = {}, {}
 
     local function mkPage(n)
         local p = Instance.new("ScrollingFrame")
-        p.Name = n; p.BackgroundTransparency = 1; p.BorderSizePixel = 0; p.Size = UDim2.new(1, -8, 1, -8)
-        p.Position = UDim2.fromOffset(4, 4); p.CanvasSize = UDim2.new(0, 0, 0, 0); p.AutomaticCanvasSize = Enum.AutomaticSize.Y
-        p.ScrollBarThickness = 2; p.Visible = false; p.Parent = ph
+        p.Name = n; p.BackgroundTransparency = 1; p.BorderSizePixel = 0; p.Size = UDim2.new(1, -8, 1, -8); p.Position = UDim2.fromOffset(4, 4); p.CanvasSize = UDim2.new(0, 0, 0, 0); p.AutomaticCanvasSize = Enum.AutomaticSize.Y; p.ScrollBarThickness = 2; p.Visible = false; p.Parent = ph
         return p
     end
     local function lab(pa, t, y)
-        local l = Instance.new("TextLabel"); l.BackgroundTransparency = 1; l.Size = UDim2.new(1, -8, 0, 16); l.Position = UDim2.fromOffset(4, y)
-        l.Text = t; l.TextColor3 = Color3.fromRGB(180, 195, 215); l.TextSize = 11; l.Font = Enum.Font.Gotham; l.TextXAlignment = Enum.TextXAlignment.Left; l.Parent = pa
+        local l = Instance.new("TextLabel"); l.BackgroundTransparency = 1; l.Size = UDim2.new(1, -8, 0, 16); l.Position = UDim2.fromOffset(4, y); l.Text = t; l.TextColor3 = Color3.fromRGB(180, 195, 215); l.TextSize = 11; l.Font = Enum.Font.Gotham; l.TextXAlignment = Enum.TextXAlignment.Left; l.Parent = pa
         return l
     end
     local function inp(pa, def, y, h)
-        local b = Instance.new("TextBox"); b.BackgroundColor3 = Color3.fromRGB(30, 34, 44); b.BorderSizePixel = 0
-        b.Size = UDim2.new(1, -8, 0, h or 22); b.Position = UDim2.fromOffset(4, y); b.Text = tostring(def)
-        b.TextColor3 = Color3.new(1, 1, 1); b.TextSize = 11; b.Font = Enum.Font.GothamMedium; b.ClearTextOnFocus = false
-        b.TextXAlignment = Enum.TextXAlignment.Left; b.Parent = pa
+        local b = Instance.new("TextBox"); b.BackgroundColor3 = Color3.fromRGB(30, 34, 44); b.BorderSizePixel = 0; b.Size = UDim2.new(1, -8, 0, h or 22); b.Position = UDim2.fromOffset(4, y); b.Text = tostring(def); b.TextColor3 = Color3.new(1, 1, 1); b.TextSize = 11; b.Font = Enum.Font.GothamMedium; b.ClearTextOnFocus = false; b.TextXAlignment = Enum.TextXAlignment.Left; b.Parent = pa
         local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 6); c.Parent = b
         local pad = Instance.new("UIPadding"); pad.PaddingLeft = UDim.new(0, 6); pad.Parent = b
         return b
     end
     local function btn(pa, text, y, col, h)
-        local b = Instance.new("TextButton"); b.BackgroundColor3 = col or Color3.fromRGB(42, 105, 75); b.BorderSizePixel = 0
-        b.Size = UDim2.new(1, -8, 0, h or 22); b.Position = UDim2.fromOffset(4, y); b.Text = text
-        b.TextColor3 = Color3.new(1, 1, 1); b.TextSize = 11; b.Font = Enum.Font.GothamMedium; b.AutoButtonColor = false; b.Parent = pa
+        local b = Instance.new("TextButton"); b.BackgroundColor3 = col or Color3.fromRGB(42, 105, 75); b.BorderSizePixel = 0; b.Size = UDim2.new(1, -8, 0, h or 22); b.Position = UDim2.fromOffset(4, y); b.Text = text; b.TextColor3 = Color3.new(1, 1, 1); b.TextSize = 11; b.Font = Enum.Font.GothamMedium; b.AutoButtonColor = false; b.Parent = pa
         local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 6); c.Parent = b
         return b
     end
@@ -1441,12 +1670,9 @@ local uiOk, uiErr = pcall(function()
         return l, r
     end
     local function info(pa, k, v, y)
-        local bx = Instance.new("Frame"); bx.BackgroundColor3 = Color3.fromRGB(28, 32, 42); bx.BackgroundTransparency = 0.25
-        bx.BorderSizePixel = 0; bx.Size = UDim2.new(1, -8, 0, 20); bx.Position = UDim2.fromOffset(4, y); bx.Parent = pa
+        local bx = Instance.new("Frame"); bx.BackgroundColor3 = Color3.fromRGB(28, 32, 42); bx.BackgroundTransparency = 0.25; bx.BorderSizePixel = 0; bx.Size = UDim2.new(1, -8, 0, 20); bx.Position = UDim2.fromOffset(4, y); bx.Parent = pa
         local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 5); c.Parent = bx
-        local t = Instance.new("TextLabel"); t.BackgroundTransparency = 1; t.Size = UDim2.fromScale(1, 1)
-        t.Text = "  " .. k .. ": " .. tostring(v); t.TextColor3 = Color3.fromRGB(160, 230, 240); t.TextSize = 10
-        t.Font = Enum.Font.GothamMedium; t.TextXAlignment = Enum.TextXAlignment.Left; t.Parent = bx
+        local t = Instance.new("TextLabel"); t.BackgroundTransparency = 1; t.Size = UDim2.fromScale(1, 1); t.Text = "  " .. k .. ": " .. tostring(v); t.TextColor3 = Color3.fromRGB(160, 230, 240); t.TextSize = 10; t.Font = Enum.Font.GothamMedium; t.TextXAlignment = Enum.TextXAlignment.Left; t.Parent = bx
     end
 
     for _, tab in ipairs(tabs) do pages[tab[2]] = mkPage(tab[2]) end
@@ -1459,9 +1685,7 @@ local uiOk, uiErr = pcall(function()
     end
 
     for i, tab in ipairs(tabs) do
-        local b = Instance.new("TextButton"); b.Size = UDim2.new(1, 0, 0, 22); b.BackgroundColor3 = Color3.fromRGB(30, 34, 45)
-        b.BorderSizePixel = 0; b.Text = tab[1]; b.TextColor3 = Color3.fromRGB(220, 230, 245); b.TextSize = 10
-        b.Font = Enum.Font.GothamMedium; b.AutoButtonColor = false; b.LayoutOrder = i; b.Parent = sb
+        local b = Instance.new("TextButton"); b.Size = UDim2.new(1, 0, 0, 22); b.BackgroundColor3 = Color3.fromRGB(30, 34, 45); b.BorderSizePixel = 0; b.Text = tab[1]; b.TextColor3 = Color3.fromRGB(220, 230, 245); b.TextSize = 10; b.Font = Enum.Font.GothamMedium; b.AutoButtonColor = false; b.LayoutOrder = i; b.Parent = sb
         local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 6); c.Parent = b
         b.MouseButton1Click:Connect(function() if not S.closed then selTab(tab[2]) end end)
         tbs[tab[2]] = b
@@ -1648,6 +1872,36 @@ local uiOk, uiErr = pcall(function()
         ab.MouseButton1Click:Connect(function() S.aimbotEnabled = not S.aimbotEnabled; ab.Text = S.aimbotEnabled and "自瞄：开" or "自瞄：关"; ab.BackgroundColor3 = S.aimbotEnabled and Color3.fromRGB(40, 125, 80) or Color3.fromRGB(65, 65, 72) end)
     end
 
+    -- 11 森林99天专属
+    do
+        local p = pages["f99"]
+        lab(p, "召唤数量 (1-50)", 4)
+        local ci = inp(p, F99.spawnCount, 20)
+        ci.FocusLost:Connect(function()
+            local n = tonumber(ci.Text)
+            if n then F99.spawnCount = math.clamp(math.floor(n), 1, 50); ci.Text = tostring(F99.spawnCount) end
+        end)
+        local bw = btn(p, "召唤木头", 48, Color3.fromRGB(92, 68, 42))
+        local bc = btn(p, "召唤胡萝卜", 74, Color3.fromRGB(165, 92, 32))
+        local bgun = btn(p, "召唤枪", 100, Color3.fromRGB(58, 86, 128))
+        local bammo = btn(p, "召唤子弹", 126, Color3.fromRGB(72, 92, 62))
+        local bopen = btn(p, "打开/关闭独立悬浮面板", 154, Color3.fromRGB(40, 110, 75))
+        bw.MouseButton1Click:Connect(function() summon99Item("wood") end)
+        bc.MouseButton1Click:Connect(function() summon99Item("carrot") end)
+        bgun.MouseButton1Click:Connect(function() summon99Item("gun") end)
+        bammo.MouseButton1Click:Connect(function() summon99Item("ammo") end)
+        bopen.MouseButton1Click:Connect(function()
+            if F99.ui and F99.ui.Parent then
+                close99NightsUI()
+                notify("已关闭森林99天悬浮面板")
+            else
+                F99.enabled = true
+                init99NightsUI()
+                notify("已打开森林99天悬浮面板")
+            end
+        end)
+    end
+
     selTab("userinfo")
 
     local exd = false
@@ -1734,7 +1988,7 @@ local uiOk, uiErr = pcall(function()
     local function closeScript()
         if S.closed then return end
         S.closed, S.driving = true, false
-        stopPlayerFly(); stopTeleportFly(); restoreBlackHole(); clearKeys(); clearHeldBtns(); clearAllESP()
+        stopPlayerFly(); stopTeleportFly(); restoreBlackHole(); clearKeys(); clearHeldBtns(); clearAllESP(); close99NightsUI()
         if _G.MOQ_CloseNDS then pcall(_G.MOQ_CloseNDS) end
         for _, c in ipairs(CN) do pcall(function() c:Disconnect() end) end
         for _, c in ipairs(dcs) do pcall(function() c:Disconnect() end) end
@@ -1770,16 +2024,26 @@ end
 
 _G.MOQ_KillAll = function(reason)
     S.verified, S.moqStarted, S.driving, S.closed = false, false, false, true
-    stopPlayerFly(); stopTeleportFly(); restoreBlackHole(); clearKeys(); clearHeldBtns(); clearAllESP()
+    stopPlayerFly(); stopTeleportFly(); restoreBlackHole(); clearKeys(); clearHeldBtns(); clearAllESP(); close99NightsUI()
     if _G.MOQ_CloseNDS then pcall(_G.MOQ_CloseNDS) end
     for _, c in ipairs(CN) do pcall(function() c:Disconnect() end) end
     table.clear(CN)
     local g1 = pg:FindFirstChild("MOQDock"); if g1 then g1:Destroy() end
     local g2 = pg:FindFirstChild("MOQ_NDS_Dock"); if g2 then g2:Destroy() end
+    local g3 = pg:FindFirstChild("MOQ_99Nights_Dock"); if g3 then g3:Destroy() end
     showGlassError("SU数据库校验失败", "真实UID / MOQ值校验未通过，已强制关闭", reason)
 end
 
--- 主循环（仅保留单个 Heartbeat）
+_G.MOQ_OnStartChanged = function(started)
+    if started and F99.enabled and is99NightsPlace() then
+        init99NightsUI()
+        if F99.main then F99.main.Visible = true end
+    elseif F99.main then
+        F99.main.Visible = false
+    end
+end
+
+-- 主循环
 local okLoop, loopErr = pcall(function()
     CN[#CN + 1] = RunService.Heartbeat:Connect(function(dt)
         if S.closed then return end
@@ -1796,6 +2060,13 @@ local okLoop, loopErr = pcall(function()
         if S.autoChat and now - S.lastChat >= S.chatInterval then
             S.lastChat = now
             sendChatMessage(S.chatText)
+        end
+
+        if F99.autoPullDrops and now - F99.lastPull >= 1.2 then
+            F99.lastPull = now
+            for _, cfgItem in pairs(F99_ITEMS) do
+                f99PullMatchingDrops(cfgItem.keywords, 2)
+            end
         end
 
         if S.esp1 or S.esp2 then
