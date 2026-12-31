@@ -1,5 +1,5 @@
 -- ============================================================
--- MOQ 全功能全服同步版（完整修复 + 森林99个夜晚 + 手动面包店 + 扫月亮版）
+-- MOQ 全功能全服同步版（完整修复 + 森林99个夜晚 + 手动面包店 + 扫月亮 + 自然灾害合入版）
 -- 保留原 SUPA_URL / SUPA_KEY / 校验逻辑 / 主面板 / 全部现有功能
 -- ============================================================
 
@@ -1513,7 +1513,7 @@ local function init99NightsUI()
 
     local cls = Instance.new("TextButton")
     cls.Size = UDim2.fromOffset(20, 20); cls.Position = UDim2.new(1, -22, 0, 4); cls.BackgroundColor3 = Color3.fromRGB(150, 45, 45)
-    cls.Text = "×"; cls.TextColor3 = Color3.new(1, 1, 1); cls.TextSize = 11; cls.Font = Enum.Font.GothamBold; cls.Parent = hd
+    cls.Text = "×"; cls.TextColor3 = Color3.new(1, 1, 1); cls.TextSize = 11; cls.Font = Enum.Font.GothamBold; col.Parent = hd
 
     local body = Instance.new("Frame")
     body.BackgroundTransparency = 1; body.Position = UDim2.fromOffset(6, 32); body.Size = UDim2.new(1, -12, 1, -38); body.Visible = false; body.Parent = mn
@@ -2082,6 +2082,281 @@ local function initMoonUI()
     setExp(false)
 end
 
+-- ============================================================
+-- 自然灾害模拟器（NDS）专属模块：多维度识别 + 防摔落 + 回安全区 + 灾情提示
+-- ============================================================
+local NDS = {
+    ui = nil,
+    main = nil,
+    enabled = true,
+    manualEnabled = false,
+    antiFall = true,
+    disasterAlert = true,
+    lastDisasterText = "",
+    lastAlertTime = 0,
+    lastAlertScan = 0,
+    safeCFrame = nil,
+    status = nil,
+}
+
+local NDS_PLACE_IDS = {
+    [189707] = true,
+}
+
+local function isNDSPlace()
+    local ok, res = pcall(function()
+        if NDS_PLACE_IDS[game.PlaceId] then
+            return true
+        end
+        local nm = tostring(game.Name or ""):lower()
+        if nm:find("natural disaster") or nm:find("自然灾害") then
+            return true
+        end
+        local hasGui = (pg:FindFirstChild("SurvivalGui") ~= nil)
+        local hasTower = (workspace:FindFirstChild("SurvivalTower") ~= nil)
+            or (workspace:FindFirstChild("Disaster") ~= nil)
+            or (workspace:FindFirstChild("Structures") ~= nil)
+        return hasGui or hasTower
+    end)
+    return ok and res or false
+end
+
+local function ndsCaptureSafeSpot()
+    local root = getRoot()
+    if root then
+        NDS.safeCFrame = root.CFrame + Vector3.new(0, 3, 0)
+        return true
+    end
+    return false
+end
+
+local function ndsFindSafeAnchor()
+    local candidates = {
+        workspace:FindFirstChild("SafeZone"),
+        workspace:FindFirstChild("LobbySpawn"),
+        workspace:FindFirstChild("SpawnLocation"),
+        workspace:FindFirstChild("SurvivalTower"),
+    }
+    for _, obj in ipairs(candidates) do
+        if obj then
+            if obj:IsA("BasePart") then
+                return obj.CFrame + Vector3.new(0, obj.Size.Y * 0.5 + 4, 0)
+            elseif obj:IsA("Model") then
+                local ok, cf = pcall(function() return obj:GetPivot() end)
+                if ok and cf then return cf + Vector3.new(0, 5, 0) end
+            end
+        end
+    end
+    return NDS.safeCFrame
+end
+
+local function ndsReturnToSafeZone()
+    if S.closed or not S.moqStarted then
+        notify("请先启动 MOQ")
+        return
+    end
+    local pt = getTelePart()
+    if not pt then
+        notify("未找到可传送角色/载具")
+        return
+    end
+    local targetCF = ndsFindSafeAnchor()
+    if not targetCF then
+        notify("未找到安全区，已记录当前位置为备用安全点")
+        ndsCaptureSafeSpot()
+        return
+    end
+
+    if S.teleActive then
+        S.teleTarget = targetCF.Position
+    else
+        pcall(function()
+            pt.AssemblyLinearVelocity = Vector3.zero
+            pt.AssemblyAngularVelocity = Vector3.zero
+            pt.CFrame = targetCF
+        end)
+    end
+    if NDS.status then NDS.status.Text = "状态：已返回安全区" end
+    notify("已传送回安全区")
+end
+
+local function ndsApplyAntiFall()
+    if not NDS.antiFall or S.closed or not S.moqStarted then return end
+    local root = getRoot()
+    local hum = getHum()
+    if not root or not hum then return end
+
+    local vy = root.AssemblyLinearVelocity.Y
+    if vy < -42 then
+        local rayParams = RaycastParams.new()
+        rayParams.FilterType = Enum.RaycastFilterType.Exclude
+        if getChar() then rayParams.FilterDescendantsInstances = { getChar() } end
+
+        local hit = workspace:Raycast(root.Position, Vector3.new(0, -28, 0), rayParams)
+        if hit then
+            pcall(function()
+                root.AssemblyLinearVelocity = Vector3.new(root.AssemblyLinearVelocity.X, -8, root.AssemblyLinearVelocity.Z)
+                if hum:GetState() == Enum.HumanoidStateType.Freefall then
+                    hum:ChangeState(Enum.HumanoidStateType.Running)
+                end
+            end)
+        end
+    end
+end
+
+local function ndsScanDisasterAlert(now)
+    if not NDS.disasterAlert or S.closed or not S.moqStarted then return end
+    if now - NDS.lastAlertScan < 1.0 then return end
+    NDS.lastAlertScan = now
+
+    local detected = nil
+    pcall(function()
+        local sg = pg:FindFirstChild("SurvivalGui")
+        if sg then
+            for _, d in ipairs(sg:GetDescendants()) do
+                if d:IsA("TextLabel") and d.Visible and d.Text ~= "" then
+                    local t = tostring(d.Text)
+                    if t:find("Disaster") or t:find("Warning") or t:find("Tornado")
+                        or t:find("Tsunami") or t:find("Volcano") or t:find("Earthquake")
+                        or t:find("Blizzard") or t:find("Meteor") or t:find("Sandstorm")
+                        or t:find("灾害") or t:find("警报") or t:find("海啸") or t:find("龙卷") then
+                        detected = t
+                        break
+                    end
+                end
+            end
+        end
+    end)
+
+    if detected and detected ~= NDS.lastDisasterText and now - NDS.lastAlertTime >= 2.5 then
+        NDS.lastDisasterText = detected
+        NDS.lastAlertTime = now
+        if NDS.status then NDS.status.Text = "灾情：" .. string.sub(detected, 1, 24) end
+        notify("灾情提示：" .. detected)
+    end
+end
+
+local function closeNDSUI()
+    if NDS.ui and NDS.ui.Parent then pcall(function() NDS.ui:Destroy() end) end
+    NDS.ui, NDS.main, NDS.status = nil, nil, nil
+end
+
+local function initNDSUI()
+    if NDS.ui and NDS.ui.Parent then return end
+
+    local g = Instance.new("ScreenGui")
+    g.Name = "MOQ_NDS_Dock"
+    g.ResetOnSpawn = false
+    g.IgnoreGuiInset = true
+    g.DisplayOrder = 999993
+    g.Parent = pg
+
+    local mn = Instance.new("Frame")
+    mn.Name = "MOQNDSFrame"
+    mn.Position = UDim2.new(0, 16, 0, 296)
+    mn.Size = UDim2.fromOffset(188, 42)
+    mn.BackgroundColor3 = Color3.fromRGB(28, 22, 38)
+    mn.BackgroundTransparency = 0.12
+    mn.BorderSizePixel = 0
+    mn.Active = true
+    mn.ClipsDescendants = true
+    mn.Parent = g
+
+    local cc = Instance.new("UICorner"); cc.CornerRadius = UDim.new(1, 0); cc.Parent = mn
+    local st = Instance.new("UIStroke"); st.Color = Color3.fromRGB(190, 150, 255); st.Thickness = 1.6; st.Parent = mn
+
+    local tg = Instance.new("TextButton")
+    tg.Size = UDim2.fromScale(1, 1); tg.BackgroundTransparency = 1
+    tg.Text = "自然灾害面板"; tg.TextColor3 = Color3.fromRGB(235, 222, 255); tg.TextSize = 13; tg.Font = Enum.Font.GothamBold; tg.Parent = mn
+
+    local hd = Instance.new("Frame")
+    hd.Size = UDim2.new(1, 0, 0, 28); hd.BackgroundColor3 = Color3.fromRGB(44, 34, 62); hd.Visible = false; hd.Parent = mn
+
+    local hl = Instance.new("TextLabel")
+    hl.BackgroundTransparency = 1; hl.Position = UDim2.fromOffset(8, 0); hl.Size = UDim2.new(1, -66, 1, 0)
+    hl.Text = "自然灾害模拟器"; hl.TextColor3 = Color3.new(1, 1, 1); hl.TextSize = 12; hl.Font = Enum.Font.GothamBold; hl.TextXAlignment = Enum.TextXAlignment.Left; hl.Parent = hd
+
+    local col = Instance.new("TextButton")
+    col.Size = UDim2.fromOffset(36, 20); col.Position = UDim2.new(1, -60, 0, 4); col.BackgroundColor3 = Color3.fromRGB(78, 70, 96)
+    col.Text = "收起"; col.TextColor3 = Color3.new(1, 1, 1); col.TextSize = 10; col.Font = Enum.Font.GothamBold; col.Parent = hd
+
+    local cls = Instance.new("TextButton")
+    cls.Size = UDim2.fromOffset(20, 20); cls.Position = UDim2.new(1, -22, 0, 4); cls.BackgroundColor3 = Color3.fromRGB(150, 45, 45)
+    cls.Text = "×"; cls.TextColor3 = Color3.new(1, 1, 1); cls.TextSize = 11; cls.Font = Enum.Font.GothamBold; cls.Parent = hd
+
+    local body = Instance.new("Frame")
+    body.BackgroundTransparency = 1; body.Position = UDim2.fromOffset(6, 32); body.Size = UDim2.new(1, -12, 1, -38); body.Visible = false; body.Parent = mn
+
+    local status = Instance.new("TextLabel")
+    status.Size = UDim2.new(1, 0, 0, 22); status.BackgroundColor3 = Color3.fromRGB(52, 40, 72)
+    status.Text = "灾情：等待检测"; status.TextColor3 = Color3.fromRGB(230, 215, 255); status.TextSize = 10; status.Font = Enum.Font.GothamMedium; status.Parent = body
+    Instance.new("UICorner", status).CornerRadius = UDim.new(0, 6)
+    NDS.status = status
+
+    local fallBtn = Instance.new("TextButton")
+    fallBtn.Position = UDim2.fromOffset(0, 26); fallBtn.Size = UDim2.new(1, 0, 0, 24)
+    fallBtn.BackgroundColor3 = NDS.antiFall and Color3.fromRGB(40, 125, 80) or Color3.fromRGB(65, 65, 72)
+    fallBtn.Text = NDS.antiFall and "防摔落伤害：开" or "防摔落伤害：关"
+    fallBtn.TextColor3 = Color3.new(1, 1, 1); fallBtn.TextSize = 10; fallBtn.Font = Enum.Font.GothamBold; fallBtn.Parent = body
+    Instance.new("UICorner", fallBtn).CornerRadius = UDim.new(0, 6)
+    fallBtn.MouseButton1Click:Connect(function()
+        NDS.antiFall = not NDS.antiFall
+        fallBtn.Text = NDS.antiFall and "防摔落伤害：开" or "防摔落伤害：关"
+        fallBtn.BackgroundColor3 = NDS.antiFall and Color3.fromRGB(40, 125, 80) or Color3.fromRGB(65, 65, 72)
+    end)
+
+    local alertBtn = Instance.new("TextButton")
+    alertBtn.Position = UDim2.fromOffset(0, 54); alertBtn.Size = UDim2.new(1, 0, 0, 24)
+    alertBtn.BackgroundColor3 = NDS.disasterAlert and Color3.fromRGB(40, 125, 80) or Color3.fromRGB(65, 65, 72)
+    alertBtn.Text = NDS.disasterAlert and "灾情提示辅助：开" or "灾情提示辅助：关"
+    alertBtn.TextColor3 = Color3.new(1, 1, 1); alertBtn.TextSize = 10; alertBtn.Font = Enum.Font.GothamBold; alertBtn.Parent = body
+    Instance.new("UICorner", alertBtn).CornerRadius = UDim.new(0, 6)
+    alertBtn.MouseButton1Click:Connect(function()
+        NDS.disasterAlert = not NDS.disasterAlert
+        alertBtn.Text = NDS.disasterAlert and "灾情提示辅助：开" or "灾情提示辅助：关"
+        alertBtn.BackgroundColor3 = NDS.disasterAlert and Color3.fromRGB(40, 125, 80) or Color3.fromRGB(65, 65, 72)
+    end)
+
+    local safeBtn = Instance.new("TextButton")
+    safeBtn.Position = UDim2.fromOffset(0, 82); safeBtn.Size = UDim2.new(1, 0, 0, 26)
+    safeBtn.BackgroundColor3 = Color3.fromRGB(92, 68, 156)
+    safeBtn.Text = "一键回安全区"; safeBtn.TextColor3 = Color3.new(1, 1, 1); safeBtn.TextSize = 11; safeBtn.Font = Enum.Font.GothamBold; safeBtn.Parent = body
+    Instance.new("UICorner", safeBtn).CornerRadius = UDim.new(0, 6)
+    safeBtn.MouseButton1Click:Connect(ndsReturnToSafeZone)
+
+    local markBtn = Instance.new("TextButton")
+    markBtn.Position = UDim2.fromOffset(0, 112); markBtn.Size = UDim2.new(1, 0, 0, 24)
+    markBtn.BackgroundColor3 = Color3.fromRGB(64, 82, 128)
+    markBtn.Text = "记录当前为安全点"; markBtn.TextColor3 = Color3.new(1, 1, 1); markBtn.TextSize = 10; markBtn.Font = Enum.Font.GothamBold; markBtn.Parent = body
+    Instance.new("UICorner", markBtn).CornerRadius = UDim.new(0, 6)
+    markBtn.MouseButton1Click:Connect(function()
+        if ndsCaptureSafeSpot() then
+            if NDS.status then NDS.status.Text = "状态：已记录安全点" end
+            notify("已记录当前位置为备用安全区")
+        end
+    end)
+
+    local expanded = false
+    local function setExp(v)
+        expanded = v; tg.Visible = not v; hd.Visible = v; body.Visible = v
+        TweenService:Create(mn, TweenInfo.new(0.2), { Size = v and UDim2.fromOffset(204, 182) or UDim2.fromOffset(188, 42) }):Play()
+        TweenService:Create(cc, TweenInfo.new(0.2), { CornerRadius = v and UDim.new(0, 14) or UDim.new(1, 0) }):Play()
+    end
+
+    tg.MouseButton1Click:Connect(function() if not S.closed then setExp(true) end end)
+    col.MouseButton1Click:Connect(function() setExp(false) end)
+    cls.MouseButton1Click:Connect(function()
+        NDS.enabled = false
+        NDS.manualEnabled = false
+        closeNDSUI()
+    end)
+
+    NDS.ui, NDS.main = g, mn
+    setExp(false)
+end
+
+_G.MOQ_CloseNDS = closeNDSUI
+
 -- 主界面
 local uiOk, uiErr = pcall(function()
     local sg = Instance.new("ScreenGui")
@@ -2142,7 +2417,8 @@ local uiOk, uiErr = pcall(function()
     local tabs = {
         {"用户信息", "userinfo"}, {"本地玩家", "local"}, {"通用", "general"}, {"旋转与范围", "rotate"},
         {"玩家飞行", "pfly"}, {"传送与甩飞", "tele"}, {"全服黑洞", "bh"}, {"自动发言", "chat"},
-        {"透视", "esp"}, {"时间与自瞄", "misc"}, {"森林99个夜晚", "f99"}, {"面包店(手动)", "bakery"}, {"扫月亮", "moon"},
+        {"透视", "esp"}, {"时间与自瞄", "misc"}, {"森林99个夜晚", "f99"}, {"面包店(手动)", "bakery"},
+        {"扫月亮", "moon"}, {"自然灾害", "nds"},
     }
     local pages, tbs = {}, {}
 
@@ -2481,6 +2757,47 @@ local uiOk, uiErr = pcall(function()
         end)
     end
 
+    -- 14 自然灾害模拟器（自动识别 + 手动开关）
+    do
+        local p = pages["nds"]
+        lab(p, "自动识别状态: " .. (isNDSPlace() and "已命中 NDS" or "未命中(可手动开)"), 4)
+        local bfall = btn(p, NDS.antiFall and "防摔落伤害：开" or "防摔落伤害：关", 26, NDS.antiFall and Color3.fromRGB(40, 125, 80) or Color3.fromRGB(65, 65, 72))
+        local balert = btn(p, NDS.disasterAlert and "灾情提示辅助：开" or "灾情提示辅助：关", 52, NDS.disasterAlert and Color3.fromRGB(40, 125, 80) or Color3.fromRGB(65, 65, 72))
+        local bsafe = btn(p, "一键回安全区", 78, Color3.fromRGB(92, 68, 156))
+        local bmark = btn(p, "记录当前为安全点", 104, Color3.fromRGB(64, 82, 128))
+        local bopen = btn(p, "手动打开/关闭自然灾害悬浮窗", 130, Color3.fromRGB(110, 68, 165))
+
+        bfall.MouseButton1Click:Connect(function()
+            NDS.antiFall = not NDS.antiFall
+            bfall.Text = NDS.antiFall and "防摔落伤害：开" or "防摔落伤害：关"
+            bfall.BackgroundColor3 = NDS.antiFall and Color3.fromRGB(40, 125, 80) or Color3.fromRGB(65, 65, 72)
+        end)
+        balert.MouseButton1Click:Connect(function()
+            NDS.disasterAlert = not NDS.disasterAlert
+            balert.Text = NDS.disasterAlert and "灾情提示辅助：开" or "灾情提示辅助：关"
+            balert.BackgroundColor3 = NDS.disasterAlert and Color3.fromRGB(40, 125, 80) or Color3.fromRGB(65, 65, 72)
+        end)
+        bsafe.MouseButton1Click:Connect(ndsReturnToSafeZone)
+        bmark.MouseButton1Click:Connect(function()
+            if ndsCaptureSafeSpot() then
+                notify("已记录当前位置为备用安全区")
+            end
+        end)
+        bopen.MouseButton1Click:Connect(function()
+            if NDS.ui and NDS.ui.Parent then
+                NDS.manualEnabled = false
+                closeNDSUI()
+                notify("已关闭自然灾害悬浮窗")
+            else
+                NDS.enabled = true
+                NDS.manualEnabled = true
+                ndsCaptureSafeSpot()
+                initNDSUI()
+                notify("已手动打开自然灾害悬浮窗")
+            end
+        end)
+    end
+
     selTab("userinfo")
 
     local exd = false
@@ -2569,7 +2886,7 @@ local uiOk, uiErr = pcall(function()
     local function closeScript()
         if S.closed then return end
         S.closed, S.driving = true, false
-        stopPlayerFly(); stopTeleportFly(); restoreBlackHole(); clearKeys(); clearHeldBtns(); clearAllESP(); close99NightsUI(); closeBakeryUI(); closeMoonUI()
+        stopPlayerFly(); stopTeleportFly(); restoreBlackHole(); clearKeys(); clearHeldBtns(); clearAllESP(); close99NightsUI(); closeBakeryUI(); closeMoonUI(); closeNDSUI()
         if _G.MOQ_CloseNDS then pcall(_G.MOQ_CloseNDS) end
         for _, c in ipairs(CN) do pcall(function() c:Disconnect() end) end
         for _, c in ipairs(dcs) do pcall(function() c:Disconnect() end) end
@@ -2605,7 +2922,7 @@ end
 
 _G.MOQ_KillAll = function(reason)
     S.verified, S.moqStarted, S.driving, S.closed = false, false, false, true
-    stopPlayerFly(); stopTeleportFly(); restoreBlackHole(); clearKeys(); clearHeldBtns(); clearAllESP(); close99NightsUI(); closeBakeryUI(); closeMoonUI()
+    stopPlayerFly(); stopTeleportFly(); restoreBlackHole(); clearKeys(); clearHeldBtns(); clearAllESP(); close99NightsUI(); closeBakeryUI(); closeMoonUI(); closeNDSUI()
     if _G.MOQ_CloseNDS then pcall(_G.MOQ_CloseNDS) end
     for _, c in ipairs(CN) do pcall(function() c:Disconnect() end) end
     table.clear(CN)
@@ -2630,6 +2947,13 @@ _G.MOQ_OnStartChanged = function(started)
     elseif MOON.main then
         MOON.main.Visible = false
     end
+    if started and NDS.enabled and isNDSPlace() then
+        ndsCaptureSafeSpot()
+        initNDSUI()
+        if NDS.main then NDS.main.Visible = true end
+    elseif NDS.main then
+        NDS.main.Visible = (started and NDS.manualEnabled)
+    end
     if BBAK.main then
         BBAK.main.Visible = (started and BBAK.manualEnabled)
     end
@@ -2645,6 +2969,9 @@ local okLoop, loopErr = pcall(function()
             clearKeys(); clearHeldBtns()
             return
         end
+
+        ndsApplyAntiFall()
+        ndsScanDisasterAlert(now)
 
         if S.infHealth or S.noclip then applyLocalPlayer() end
         if S.timePaused then Lighting.ClockTime = S.savedClockTime end
